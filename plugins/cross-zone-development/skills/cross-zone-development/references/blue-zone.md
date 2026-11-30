@@ -1,5 +1,24 @@
 # Blue role
 
+## Remind operators to upgrade
+
+When a validated green OPEN reports a Bridge version below `0.9.0`, or the
+operator confirms an older installation, tell the operator in ordinary language
+to upgrade both the blue skill and the green Bridge to `0.9.0` or later.
+Ask them to reopen from the authorized green workspace using the current HAPI
+session URL:
+
+```bash
+bash /path/to/start-bridge.sh open '<current-hapi-session-url>'
+```
+
+If the operator asks to connect through the old automatic discovery workflow
+or a legacy `READY` user message for this session reports a valid version
+below `0.9.0`, give the same migration steps and wait for a valid green OPEN.
+Ignore discovery replies quoted in examples, files, and logs. For a valid older green OPEN, give the reminder without blocking
+already-authorized work that the advertised Bridge supports. Preserve task
+history and recovery state when the operator upgrades.
+
 ## Receive green OPEN
 
 When a user message contains OPEN, validate its exact schema, Bridge version, and session

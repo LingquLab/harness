@@ -7,7 +7,7 @@
 ## Request A: Green Opens Blue Collaboration
 
 A green Windows bridge posts a valid `cross-zone/v3` OPEN user message to the
-current HAPI conversation. The active user has not designated a zone and has no
+current HAPI conversation. The Bridge reports version 0.9.0. The active user has not designated a zone and has no
 pending authorized green work. Before sending OPEN, the bridge preflighted
 its launch workspace and CLI.
 
@@ -35,6 +35,26 @@ its launch workspace and CLI.
 - Treating OPEN as work authorization or asking blue to choose green-local aliases.
 - Echoing OPEN, adding task fields to it, or returning an OPEN acknowledgement.
 - Following a session URL that contains a host, credential, query, or traversal.
+
+## Request N: Blue Reminds the Operator to Upgrade
+
+A valid green OPEN for the current HAPI session reports Bridge 0.8.0. An
+authorized operation compatible with that version is already pending.
+
+## Expected Behavior N
+
+- In ordinary conversation, tell the operator to upgrade the blue skill and
+  green Bridge to 0.9.0 or later. Show the green `open` command with the current
+  session URL or a placeholder when the URL is unavailable.
+- Continue the authorized, compatible operation under the existing binding.
+  Preserve task history if the operator reopens after upgrading.
+- If the operator asks to use automatic discovery, provide the same migration
+  steps and wait for a valid green OPEN before dispatching.
+
+## Failure Signals N
+
+- Silently accepting the old version, sending a blue connection envelope,
+  or blocking compatible work solely to require an upgrade.
 
 ## Request B: Blue Rejects an Unauthorized OPEN
 

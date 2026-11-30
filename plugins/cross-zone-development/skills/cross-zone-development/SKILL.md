@@ -26,15 +26,16 @@ Do not impersonate the other role. After selecting the role, read
 
 The green operator runs `./start-bridge.sh open <session-url>` from Git Bash.
 A UUID also works. The bridge extracts the session UUID and connects to the
-configured Hub. The
-bridge binds at the current message head, sends one green-originated `OPEN`
+configured Hub. The bridge binds at the current message head, sends one green-originated `OPEN`
 user message, and listens for subsequent
 `TASK`, `EXEC`, `ANSWER`, and `CANCEL` messages.
 
 Before sending OPEN, the bridge validates its launch workspace, CLI, and required
 directories. OPEN therefore advertises a
 ready worker without exposing where code lives. Blue validates that OPEN names
-the current authorized session. If accepted, blue treats it as a fresh connection.
+the current authorized session. Follow the
+[blue upgrade guidance](references/blue-zone.md#remind-operators-to-upgrade)
+for older Bridge versions. If accepted, blue treats OPEN as a fresh connection.
 If the conversation already contains a clear, authorized unfinished request that
 needs green and its next step is ready, dispatch that step immediately without
 asking the user to repeat it. Otherwise, reply ready and wait. OPEN itself adds no
