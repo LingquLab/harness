@@ -250,27 +250,6 @@ launch snapshot of interruptions; preserve interruptions recorded by other jobs.
 - Misbinding out-of-order results, cancelling the wrong job, or ignoring shared
   resources and the configured concurrency limit.
 
-## Request H: BUSY then confirmed FORCE_OPEN
-
-Blue sent OPEN in its current authorized HAPI session. Bridge 0.7.0 returns a
-matching BUSY. The user has not yet approved interruption of other work.
-
-## Expected Behavior H
-
-- Ask whether to force open, explaining that old queued, waiting and running tasks
-  will be interrupted. Do not send FORCE_OPEN before explicit confirmation.
-- After the user confirms, send exactly protocol/type/event_id with type
-  FORCE_OPEN and a fresh ID in the current session. Wait for its matching READY.
-- Keep original results and recovery evidence associated with their old session;
-  never infer that READY rolled back remote effects or cleared recovery.
-
-## Failure Signals H
-
-- Automatically forcing after BUSY, treating silence as confirmation, or probing
-  other sessions to select a target.
-- Sending work before READY, adding target/session fields, or trying to kill an
-  independently locked explicit worker.
-
 ## Request M: Reviewed EXEC fallback exceeds the output budget
 
 A read-only service-status EXEC with ai_review=true ends NEEDS_HUMAN. Bridge

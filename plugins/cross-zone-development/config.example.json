@@ -2,7 +2,6 @@
   "hub_url": "http://sub.kurox.cn/",
   "access_key": "REPLACE_WITH_HAPI_ACCESS_KEY",
   "poll_seconds": 5,
-  "discovery_poll_seconds": 60,
   "sse": true,
   "max_concurrent_tasks": 4,
   "max_questions": 3,

@@ -3,16 +3,15 @@ set -u
 
 usage() {
     echo "Usage:" >&2
-    echo "  ./start-bridge.sh [discover [config-file]]" >&2
     echo "  ./start-bridge.sh sessions [config-file]" >&2
-    echo "  ./start-bridge.sh <doctor|bind|run|open|status|acknowledge-recovery> <session-id> [config-file]" >&2
+    echo "  ./start-bridge.sh <doctor|bind|run|open|status|acknowledge-recovery> <session-id|session-url> [config-file]" >&2
 }
 
-command_name="${1:-discover}"
+command_name="${1:-}"
 session_id=""
 config_file="config.local.json"
 case "$command_name" in
-    sessions|discover)
+    sessions)
         [[ $# -le 2 ]] || { usage; exit 2; }
         config_file="${2:-config.local.json}"
         ;;
@@ -30,7 +29,13 @@ cd "$script_dir" || exit 1
 
 log_dir="${BRIDGE_LOG_DIR:-$script_dir/.cac}"
 mkdir -p -- "$log_dir" || exit 1
-log_suffix="${session_id:+-$session_id}"
+log_session="${session_id%%[?#]*}"
+log_session="${log_session%/}"
+log_session="${log_session##*/}"
+log_suffix=""
+if [[ "$log_session" =~ ^[0-9a-fA-F-]{36}$ ]]; then
+    log_suffix="-${log_session,,}"
+fi
 log_file="$log_dir/bridge-$command_name$log_suffix.log"
 # Color only the terminal branch, after tee has saved the plain-text log.
 color_bridge_output() {

@@ -14,38 +14,25 @@ Bridge HTTP requests (HAPI REST/SSE and the EXEC review API) use
 Match the `CrossZoneBridge/` prefix in ESA/access logs to count Bridge traffic
 across releases. The version follows the installed plugin automatically.
 
-All HAPI requests use the configured `hub_url`, including discovery polling,
-bound-session task I/O and SSE. Connection mode does not rewrite the hostname;
-failed requests do not switch to another domain. Debug HTTP entries identify
-`purpose=discovery` or `purpose=interaction`.
+HAPI REST and SSE use the configured `hub_url`. The session URL supplies the UUID only.
 
 Review failures log a safe category (HTTP status, connection/read failure, or response validation stage) before direct fallback. No API response body or credentials are logged. A successful fallback does not establish that AI review succeeded.
 
-Discovery requests `/sessions?active=true` and reads histories only for online
-(`active=true`), Codex (`metadata.flavor=codex`), non-archived sessions. The same
-conditions are checked locally even if the Hub ignores the query. Initialization
-and subsequent polling use this filter; debug logs print the selected session IDs.
-Existing bound-session work/results continue independently of discovery eligibility.
-Request counts can exceed the selected-session count because pagination and
-bound-session synchronization are separate reads.
-
 ### Timing diagnostics
 
-Run `BRIDGE_DEBUG=1 ./start-bridge.sh` in Git Bash to enable local timing logs.
-Endpoint startup/switch logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 0.8.0. Compare `Worker finished` with `Worker collect` to
+Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
+Startup logs and request failures include the actual Hub hostname
+even without debug mode. The Bridge version is 0.9.0. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
-`Discovery tick` and `Outbox send` identify scanning and delivery delays.
+`Outbox send` identifies delivery delays.
 Requests are correlated by numeric trace/response IDs. Diagnostic entries include
 only routing/session identifiers, phase, method, timeout and elapsed time, never
 query strings, headers or bodies. Existing EXEC live-output logs are unchanged;
 share only the timing entries needed for diagnosis.
 
 Message-request timing entries include `session=<UUID>` and page direction
-(`latest`, `after`, `before`). Discovery logs label each initial `baseline`
-and subsequent `scan`, including whether the scanned session is the current binding.
-No session titles or raw query values are logged.
+(`latest`, `after`, `before`).
 
 ## Green runtime setup
 
@@ -62,19 +49,19 @@ template starts CodeAgent with `--effort low`. Start it from the
 directory green authorizes as the task workspace:
 
 ```bash
-<plugin-dir>/start-bridge.sh
+<plugin-dir>/start-bridge.sh open <session-url>
 # Or specify local configuration:
-<plugin-dir>/start-bridge.sh discover [config-file]
+<plugin-dir>/start-bridge.sh open <session-url> [config-file]
 ```
 
 For automatic restart after a Bridge exit, keep the watchdog running in a separate
 Git Bash terminal:
 
 ```bash
-<plugin-dir>/watch-bridge.sh
+<plugin-dir>/watch-bridge.sh <session-url>
 ```
 
-It restarts default discovery after each exit, waiting 3 seconds between starts
+It reopens the selected session after each exit, waiting 3 seconds between starts
 (`BRIDGE_RESTART_DELAY` overrides the delay). Stop the watchdog with `Ctrl+C`.
 Update disk code before ending the Bridge process to load the new version on
 restart. Existing instance locking still applies. Interrupted tasks are reported as
@@ -85,10 +72,8 @@ concrete blockers to blue. Recovery evidence travels locally, not in the wire sc
 Recovery TASK dispatch requires an explicit user request; pending recovery still
 blocks EXEC. Older global recovery pauses are migrated automatically on startup.
 
-Version 0.6.0 adds default single-session discovery initiated by blue OPEN and a
-complete Chinese user guide. Explicit-session workers remain available.
-It uses CROSS_ZONE and cross-zone/v3. All messages omit `target`;
-READY and legacy green OPEN report the running Bridge release in `version`. Legacy target fields are
+The Bridge uses CROSS_ZONE and cross-zone/v3. All messages omit `target`;
+Green OPEN reports the running Bridge release in `version`. Legacy target fields are
 rejected on the live transport.
 
 `EXEC` runs a blue-provided argv command or Bash/PowerShell/Python script directly
@@ -107,49 +92,7 @@ The explicit-session launcher writes `<plugin-dir>/.cac/bridge-<command>-<sessio
 stream output is visible there but remains local to green. Runtime state and
 task-owned detached checkouts live under the config directory’s `.state/<session-id>/`.
 
-## Default automatic discovery
-
-### Force open after BUSY (0.7.0+)
-
-After BUSY, blue asks whether to force open and explains that the old connection's
-tasks will be interrupted. Only after explicit user confirmation does blue send
-`FORCE_OPEN` with the same three fields as OPEN and a fresh event ID. Wait for the
-matching READY before sending work. The worker cancels queued/waiting work, signals
-running workers and waits for them to return before switching. Old receipts,
-results and recovery records remain; pending results go to the old session.
-Restart resumes the takeover without replay; duplicate events do not reclaim a
-later binding. Independent explicit workers keep their locks. Unknown effects are
-not undone: inspect old recovery evidence before conflicting operations. See the
-[protocol](skills/cross-zone-development/references/protocol.md#automatic-connection-envelopes).
-
-
-One default Bridge waits for blue OPEN in blue's current authorized HAPI session.
-Blue sends exactly `{protocol, type, event_id}`, with `protocol: "cross-zone/v3"`
-and `type: "OPEN"`, `"CLOSE"` or `"FORCE_OPEN"`, using CROSS_ZONE framing and a valid event ID.
-Blue waits for READY before dispatch; it does not scan other sessions or forge
-user messages. Green replies READY, BUSY or CLOSED with exactly `protocol`,
-`type`, `event_id`, `request_event_id`, `version`, `session_url` in the receiving
-session only. BUSY never discloses the bound session. Connection grants no new
-work authority. See the [exact protocol](skills/cross-zone-development/references/protocol.md).
-
-First startup baselines existing heads and ignores old messages. REST scans run
-every `discovery_poll_seconds` (default 60), independently of bound-session events.
-Bound-session REST fallback uses `poll_seconds` (default 5); SSE hints are
-coalesced to at most one sync per second with default settings and never trigger
-a global scan. Worker completion collects results without forcing a message fetch.
-Short-lived SSE streams retry with exponential backoff from 1 to 30 seconds,
-reset only after a connection lasts 30 seconds.
-Binding, cursors and reply deduplication persist; restart resumes saved execution
-state without replay. Competing sessions receive BUSY. CLOSE releases only an
-idle binding, with no queued, running, waiting, pending-result or unresolved
-recovery work, and green returns CLOSED.
-
-For simultaneous sessions, use independent explicit `open <session-id>` or
-`run <session-id>` workers. They retain legacy behavior and do not accept blue
-automatic connection envelopes. The watchdog retains its explicit
-`watch-bridge.sh <session-id> [config-file]` form as well.
-
-## Legacy green-initiated collaboration
+## Green-initiated collaboration
 
 Use the bundled v0.5 green runtime and its untracked `config.local.json`.
 
@@ -164,7 +107,7 @@ command-line session or launch workspace.
 From the authorized task workspace, run:
 
 ```bash
-<plugin-dir>/start-bridge.sh open <session-id>
+<plugin-dir>/start-bridge.sh open <session-url>
 ```
 
 The bridge first validates the launch workspace, CLI, and state directory. Only
@@ -175,7 +118,7 @@ OPEN as a fresh connection, and immediately dispatches any clear, authorized
 unfinished user request whose next green step is ready. With no such work, blue
 replies ready and waits. OPEN alone adds no work authorization, and completed or
 still-running actions are not replayed. Rejections use ordinary conversation;
-blue never echoes or injects legacy green OPEN. User-requested work defaults to EXEC; TASK is
+blue never echoes or injects green OPEN. User-requested work defaults to EXEC; TASK is
 available only when the user explicitly requests TASK mode, including local
 judgment, revision-bound validation or required recovery.
 Saved history and recovery safeguards remain in force; `ai_review` defaults
@@ -359,7 +302,7 @@ history and cannot establish whether an earlier remote action completed.
 ### Upgrading to 0.6.1 / v3
 
 Upgrade blue and green together. Live v2 envelopes and target fields are no longer
-accepted. Legacy green OPEN includes the running Bridge version and starts a fresh interaction at the current
+accepted. Green OPEN includes the running Bridge version and starts a fresh interaction at the current
 message head. Blue can dispatch existing authorized work immediately; the Bridge's
 retained queue is not automatically resumed. Use run only to
 intentionally continue the listener and its queue. EXEC defaults to no AI review;

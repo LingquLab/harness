@@ -11,10 +11,10 @@
 从绿区授权的任务工作目录启动 Bridge：
 
 ```bash
-<plugin-dir>/start-bridge.sh
+<plugin-dir>/start-bridge.sh open <session-url>
 ```
 
-然后让蓝区智能体连接并执行所需检查。多会话场景可以启动独立显式 worker。默认 worker 忙碌时，强制接管会中断原有任务，需要先确认。
+Bridge 从会话网址提取 UUID，并连接配置中的 `hub_url`。蓝区收到绿区 OPEN 后，在同一会话中派发已获授权的任务。不同会话各自启动一个 Bridge。
 
 安装与日常使用见[中文用户指南](USER_GUIDE_CN.md)。配置、超时、日志、升级与恢复见[操作参考](OPERATIONS_CN.md)，消息格式见[协议参考](skills/cross-zone-development/references/protocol.md)。
 

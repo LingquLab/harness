@@ -39,7 +39,7 @@ class LauncherColorTests(unittest.TestCase):
                 env.pop('NO_COLOR', None)
                 env.update(overrides)
                 command = ['bash', str(Path(__file__).parents[1] / 'start-bridge.sh'),
-                           'doctor', 'color-test', str(config)]
+                           'doctor', '01234567-89ab-cdef-0123-456789abcdef', str(config)]
                 if terminal:
                     master, slave = pty.openpty()
                     try:
@@ -84,7 +84,7 @@ class LauncherColorTests(unittest.TestCase):
                 else:
                     self.assertNotIn('\x1b', screen)
                 self.assertIn(lines[1], screen)
-                log = (root / 'logs/bridge-doctor-color-test.log').read_text(encoding='utf-8')
+                log = (root / 'logs/bridge-doctor-01234567-89ab-cdef-0123-456789abcdef.log').read_text(encoding='utf-8')
                 self.assertNotIn('\x1b', log)
                 for line in lines:
                     self.assertIn(line, log)

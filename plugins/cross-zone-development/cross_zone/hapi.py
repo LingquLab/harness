@@ -34,14 +34,9 @@ class HapiClient:
         self.expires = 0
         self.auth_lock = threading.Lock()
         self.opener = urllib.request.build_opener(NoRedirect())
-        LOG.info("Hub endpoint: mode=interactive host=%s", urllib.parse.urlsplit(self.base).hostname)
+        LOG.info("Hub endpoint: host=%s", urllib.parse.urlsplit(self.base).hostname)
 
-    def set_interactive(self, active):
-        """Log the connection mode without changing the configured endpoint."""
-        LOG.info("Hub endpoint: mode=%s host=%s", "interactive" if active else "discovery-idle",
-                 urllib.parse.urlsplit(self.base).hostname)
-
-    def _open(self, path, method="GET", body=None, headers=None, timeout=None, *, discovery=False):
+    def _open(self, path, method="GET", body=None, headers=None, timeout=None):
         request = urllib.request.Request(
             self.base + path,
             data=None if body is None else json.dumps(body).encode("utf-8"),
@@ -59,9 +54,9 @@ class HapiClient:
         direction = "after" if "afterSeq" in query else "before" if "beforeSeq" in query else "latest"
         host = urllib.parse.urlsplit(request.full_url).hostname
         trace = id(request)
-        LOG.debug("HTTP begin trace=%s method=%s host=%s route=%s session=%s direction=%s timeout=%s thread=%s purpose=%s",
+        LOG.debug("HTTP begin trace=%s method=%s host=%s route=%s session=%s direction=%s timeout=%s thread=%s",
                   trace, method, host, route, session, direction,
-                  timeout or self.timeout, threading.current_thread().name, "discovery" if discovery else "interaction")
+                  timeout or self.timeout, threading.current_thread().name)
         try:
             response = self.opener.open(request, timeout=timeout or self.timeout)
             LOG.debug("HTTP headers trace=%s response=%s elapsed_ms=%.1f", trace, id(response),
@@ -100,33 +95,33 @@ class HapiClient:
         except (ValueError, UnicodeError):
             raise HapiError() from None
 
-    def authenticate(self, force=False, *, discovery=False):
+    def authenticate(self, force=False):
         with self.auth_lock:
             if self.token and time.monotonic() < self.expires and not force:
                 return self.token
-            result = self._json(self._open("auth", "POST", {"accessToken": self.access_key}, discovery=discovery))
+            result = self._json(self._open("auth", "POST", {"accessToken": self.access_key}))
             if not isinstance(result.get("token"), str) or not result["token"]:
                 raise HapiError()
             self.token = result["token"]
             self.expires = time.monotonic() + 3 * 3600
             return self.token
 
-    def request(self, path, method="GET", body=None, *, discovery=False):
+    def request(self, path, method="GET", body=None):
         for attempt in range(2):
-            token = self.authenticate(force=attempt == 1, discovery=discovery)
+            token = self.authenticate(force=attempt == 1)
             try:
-                return self._json(self._open(path, method, body, {"Authorization": "Bearer " + token}, discovery=discovery))
+                return self._json(self._open(path, method, body, {"Authorization": "Bearer " + token}))
             except HapiError as exc:
                 if exc.status != 401 or attempt:
                     raise
         raise HapiError()
 
-    def sessions(self, *, discovery=False):
-        return self.request("sessions?active=true" if discovery else "sessions", discovery=discovery)["sessions"]
+    def sessions(self):
+        return self.request("sessions")["sessions"]
 
-    def messages(self, session, *, discovery=False, **query):
+    def messages(self, session, **query):
         path = "sessions/" + urllib.parse.quote(session, safe="") + "/messages"
-        return self.request(path + "?" + urllib.parse.urlencode(query), discovery=discovery)
+        return self.request(path + "?" + urllib.parse.urlencode(query))
 
     def send(self, session, text, event_id):
         path = "sessions/" + urllib.parse.quote(session, safe="") + "/messages"

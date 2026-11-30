@@ -1,7 +1,7 @@
 # Session scripts (Bridge 0.8.0)
 
 Use session scripts for reusable code rather than repeating long inline EXEC scripts.
-READY/legacy OPEN advertise `exec.git-session.v1`
+Green OPEN advertise `exec.git-session.v1`
 in `capabilities`. Send new forms only after the matching capability is present.
 The outer EXEC fields, CROSS_ZONE marker, identity, positive integer execution timeout,
 cancellation, and no-replay rules remain unchanged. Git EXEC uses the same optional ai_review setting as inline EXEC.
