@@ -209,20 +209,6 @@ def parse(text):
     return event
 
 
-def parse_connection(text):
-    """Blue connection controls are consumed only by the discovery supervisor."""
-    event = read_wire(text)
-    if (not isinstance(event, dict) or not isinstance(event.get("type"), str)
-            or event["type"] not in {"OPEN", "CLOSE", "FORCE_OPEN"}):
-        return None
-    if (set(event) != {"protocol", "type", "event_id"}
-            or event["protocol"] != PROTOCOL
-            or not isinstance(event["event_id"], str)
-            or not ID.fullmatch(event["event_id"])):
-        raise ProtocolError("invalid_connection")
-    return event
-
-
 def wire(event, *, readable=False):
     if readable:
         body = json.dumps(event, ensure_ascii=False, sort_keys=True, indent=2)
@@ -235,7 +221,7 @@ def open_event(session_url):
 
     Not a control command: it carries no task binding and blue never echoes it.
     session_url is the relative `sessions/<UUID>` reference constructed from the
-    command-line session ID. It is never read from configuration.
+    command-line session UUID or URL. It is never read from configuration.
     """
     return {"protocol": PROTOCOL, "type": "OPEN", "event_id": "green-open-" + uuid.uuid4().hex,
             "capabilities": CAPABILITIES, "version": __version__, "session_url": session_url}

@@ -115,7 +115,7 @@ class OpenTests(unittest.TestCase):
         event = open_event("sessions/19146292-52a4-4094-9cd5-6086b0c3ec05")
         self.assertEqual(event["protocol"], "cross-zone/v3")
         self.assertEqual(event["type"], "OPEN")
-        self.assertEqual(event["version"], "0.8.0")
+        self.assertEqual(event["version"], "0.9.0")
         self.assertNotIn("target", event)
         self.assertIn(event["session_url"], event["session_url"])
         self.assertIn("green-open-", event["event_id"])
@@ -155,15 +155,16 @@ class GitBashLauncherTests(unittest.TestCase):
             env["CAPTURE"] = str(capture)
             env["BRIDGE_LOG_DIR"] = str(root / "logs")
             session_id = "19146292-52a4-4094-9cd5-6086b0c3ec05"
+            session_url = f"https://hapi-jp.kurox.cn/sessions/{session_id}/?view=latest"
             launcher = Path(__file__).parents[1] / "start-bridge.sh"
-            result = subprocess.run(["bash", str(launcher), "doctor", session_id, str(config_path)],
+            result = subprocess.run(["bash", str(launcher), "open", session_url, str(config_path)],
                                     cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(capture.read_text(encoding="utf-8").splitlines(),
                              ["-3", "-m", "cross_zone", "--config", str(config_path),
                               "--workspace", str(root),
-                              "--session", session_id, "doctor"])
-            log_path = root / "logs" / ("bridge-doctor-" + session_id + ".log")
+                              "--session", session_url, "open"])
+            log_path = root / "logs" / ("bridge-open-" + session_id + ".log")
             self.assertTrue(log_path.is_file())
             self.assertIn("Bridge log:", log_path.read_text(encoding="utf-8"))
 
@@ -286,7 +287,9 @@ class CliErrorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             value = config(directory)
             value["access_key"] = "test-local-key"
-            argv = ["bridge", "--session", "19146292-52a4-4094-9cd5-6086b0c3ec05", "open"]
+            session_id = "cf40839e-c4a7-4836-b2fb-d87aad740363"
+            url = f"https://hapi-jp.kurox.cn/sessions/{session_id}"
+            argv = ["bridge", "--session", url, "open"]
             with patch("sys.argv", argv), patch("cross_zone.cli.load_config", return_value=value), \
                  patch("cross_zone.cli.preflight", side_effect=lambda cfg: calls.append("preflight")), \
                  patch("cross_zone.cli.InstanceLock"), patch("cross_zone.cli.HapiClient") as client, \
@@ -297,6 +300,13 @@ class CliErrorTests(unittest.TestCase):
                 main()
                 self.assertEqual(calls, ["preflight", "bind", "send", "run"])
                 bridge.return_value.close.assert_not_called()
+                client.assert_called_once_with(value["hub_url"], "test-local-key")
+                target, payload, event_id = client.return_value.send.call_args.args
+                self.assertEqual(target, session_id)
+                event = read_wire(payload)
+                self.assertEqual(event["event_id"], event_id)
+                self.assertEqual(event["session_url"], f"sessions/{session_id}")
+                self.assertEqual(Path(value["state_dir"]).name, session_id)
 
     def test_config_caps_questions_at_three(self):
         with tempfile.TemporaryDirectory() as directory:

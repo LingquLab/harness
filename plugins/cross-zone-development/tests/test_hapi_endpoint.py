@@ -52,22 +52,6 @@ class HubEndpointTests(unittest.TestCase):
                 self.assertEqual(raised.exception.status, status)
                 self.assertEqual(self.urls(), ["https://hapi.kurox.cn/api/auth"])
 
-    def test_idle_polling_and_interaction_use_configured_host(self):
-        self.client.opener.open.side_effect = [response({"token": "jwt"}),
-                                               response({"sessions": []}),
-                                               response({"ok": True}),
-                                               response({"sessions": []})]
-        self.client.set_interactive(False)
-        self.client.sessions()
-        self.client.set_interactive(True)
-        self.client.send("blue", "ready", "ready-id")
-        self.client.set_interactive(False)
-        self.client.sessions()
-        self.assertEqual(self.urls(), ["https://hapi.kurox.cn/api/auth",
-                                       "https://hapi.kurox.cn/api/sessions",
-                                       "https://hapi.kurox.cn/api/sessions/blue/messages",
-                                       "https://hapi.kurox.cn/api/sessions"])
-
     def test_debug_timings_do_not_log_credentials_or_bodies(self):
         self.client.opener.open.side_effect = [response({"token": "private-response-token"}),
                                                response({"ok": "private-response-body"})]
@@ -94,32 +78,7 @@ class HubEndpointTests(unittest.TestCase):
                 self.assertIn("route=messages session=" + session + " direction=" + direction, logs)
                 self.assertNotIn("private-query-value", logs)
 
-    def test_discovery_and_interaction_use_configured_host(self):
-        self.client.set_interactive(True)
-        self.client.opener.open.side_effect = [response({"token": "jwt"}), response({"sessions": []}),
-                                               response({"messages": []}), response({"messages": []}),
-                                               response({"ok": True})]
-        self.client.sessions(discovery=True)
-        self.client.messages("blue", discovery=True, afterSeq=1)
-        self.client.messages("blue", afterSeq=1)
-        self.client.send("blue", "result", "event-1")
-        self.assertEqual(self.urls(), ["https://hapi.kurox.cn/api/auth",
-                                       "https://hapi.kurox.cn/api/sessions?active=true",
-                                       "https://hapi.kurox.cn/api/sessions/blue/messages?afterSeq=1",
-                                       "https://hapi.kurox.cn/api/sessions/blue/messages?afterSeq=1",
-                                       "https://hapi.kurox.cn/api/sessions/blue/messages"])
-        self.assertEqual(self.client.base, "https://hapi.kurox.cn/api/")
-
-    def test_failed_discovery_request_does_not_switch_hosts(self):
-        self.client.set_interactive(True)
-        self.client.token = "jwt"
-        self.client.expires = float("inf")
-        self.client.opener.open.side_effect = urllib.error.URLError("unavailable")
-        with self.assertLogs("cross_zone.hapi", level="WARNING"), self.assertRaises(HapiError):
-            self.client.sessions(discovery=True)
-        self.assertEqual(self.urls(), ["https://hapi.kurox.cn/api/sessions?active=true"])
-
-    def test_discovery_preserves_configured_urls(self):
+    def test_sessions_preserve_configured_urls(self):
         for base, expected in (("https://hapi-cf.kurox.cn/", "https://hapi-cf.kurox.cn/api/"),
                                ("https://hapi.kurox.cn/prefix/", "https://hapi.kurox.cn/prefix/api/"),
                                ("https://hapi.kurox.cn:443/", "https://hapi.kurox.cn:443/api/"),
@@ -130,15 +89,6 @@ class HubEndpointTests(unittest.TestCase):
                 client.opener.open.return_value = response({"sessions": []})
                 client.token = "jwt"
                 client.expires = float("inf")
-                client.sessions(discovery=True)
-                self.assertEqual(client.opener.open.call_args.args[0].full_url, expected + "sessions?active=true")
+                client.sessions()
+                self.assertEqual(client.opener.open.call_args.args[0].full_url, expected + "sessions")
                 self.assertEqual(client.base, base + "api/")
-
-    def test_custom_hubs_and_path_prefixes_are_preserved(self):
-        for base in ("https://example.test/prefix/", "https://hapi.kurox.cn/prefix/",
-                     "http://hapi.kurox.cn/", "https://hapi-cf.kurox.cn/"):
-            with self.subTest(base=base):
-                client = HapiClient(base, "test-key")
-                for active in (False, True):
-                    client.set_interactive(active)
-                    self.assertEqual(client.base, base + "api/")

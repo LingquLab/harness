@@ -4,14 +4,15 @@ import json
 import logging
 import os
 from pathlib import Path
+import re
 import sys
 import traceback
 import uuid
+from urllib.parse import urlsplit
 
 from .agent import executable_available, resolve_windows_launcher
 from .config import load_config
 from .controller import Bridge
-from .discovery import Discovery
 from .hapi import HapiClient, HapiError
 from .protocol import open_event, wire as _wire
 
@@ -42,10 +43,16 @@ def error_hint(exc):
 
 
 def select_session(config, config_path, value):
+    if value and "://" in value:
+        url = urlsplit(value)
+        match = re.search(r"/sessions/([0-9a-fA-F-]{36})/?$", url.path)
+        if url.scheme not in ("http", "https") or not url.hostname or match is None:
+            raise ValueError("Expected an HTTP(S) session URL ending in /sessions/<UUID>")
+        value = match[1]
     try:
         session_id = str(uuid.UUID(value or ""))
     except (ValueError, AttributeError):
-        raise ValueError("--session must be a complete HAPI session UUID") from None
+        raise ValueError("--session must be a complete HAPI session UUID or session URL") from None
     config["session_id"] = session_id
     config["state_dir"] = str(Path(config_path).resolve().parent / ".state" / session_id)
     return session_id
@@ -103,9 +110,9 @@ def main():
     parser = argparse.ArgumentParser(description="HAPI cross-zone bridge (Windows / CodeAgent CLI)")
     parser.add_argument("--config", default="config.local.json")
     parser.add_argument("--workspace", default=os.getcwd(), help="authorized workspace; defaults to launch directory")
-    parser.add_argument("--session", help="HAPI session UUID; required except for 'sessions' and 'discover'")
-    parser.add_argument("command", nargs="?", default="discover",
-                        choices=["discover", "sessions", "doctor", "bind", "run", "open", "status", "acknowledge-recovery"])
+    parser.add_argument("--session", help="HAPI session UUID or URL; required except for 'sessions'")
+    parser.add_argument("command",
+                        choices=["sessions", "doctor", "bind", "run", "open", "status", "acknowledge-recovery"])
     args = parser.parse_args()
     debug = os.environ.get("BRIDGE_DEBUG", "").lower() in {"1", "true", "yes"}
     logging.basicConfig(level=logging.DEBUG if debug else logging.INFO,
@@ -117,11 +124,7 @@ def main():
     try:
         config = load_config(args.config)
         config["workspace_dir"] = str(Path(args.workspace).resolve())
-        if args.command == "discover":
-            if args.session:
-                raise ValueError("discover does not accept --session; use open or run for an independent Bridge")
-            config["state_dir"] = str(Path(args.config).resolve().parent / ".state" / "discovery")
-        elif args.command != "sessions":
+        if args.command != "sessions":
             select_session(config, args.config, args.session)
         stage = "initializing HAPI authentication"
         local_only = args.command in ("status", "acknowledge-recovery")
@@ -129,11 +132,6 @@ def main():
                                      or getpass.getpass("HAPI access key (hidden): "))
         client = HapiClient(config["hub_url"], key)
         stage = f"executing '{args.command}'"
-        if args.command == "discover":
-            preflight(config)
-            with InstanceLock(config["state_dir"]):
-                Discovery(config, client, InstanceLock).run()
-            return
         if args.command == "sessions":
             for session in client.sessions():
                 metadata = session.get("metadata") or {}

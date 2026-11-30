@@ -1,39 +1,19 @@
 # Green role
 
-## Default discovery
-
-Run `<plugin-dir>/start-bridge.sh` or `<plugin-dir>/start-bridge.sh discover
-[config-file]` from the authorized workspace, without a session ID. One default
-instance waits for blue OPEN in blue's current HAPI session and returns READY.
-Competing sessions receive BUSY referring only to their receiving session.
-Bridge 0.7.0+ also accepts FORCE_OPEN after blue obtains explicit user confirmation:
-it cancels the old binding's tasks, waits for workers to return, retains results
-and recovery under the old session, then returns READY in the requesting session.
-It does not take over independently locked explicit workers or undo remote effects.
-CLOSE releases only an idle binding and returns CLOSED: queued, running, waiting,
-pending-result or unresolved-recovery work prevents release.
-
-First startup baselines existing heads and ignores old messages. REST scans run
-every `discovery_poll_seconds` (default 60), independently of SSE or task completion.
-Bound-session REST fallback uses `poll_seconds` (default 5); SSE hints are
-coalesced with a minimum interval of `min(1, poll_seconds)` seconds. Short-lived
-SSE streams back off from 1 to 30 seconds; healthy streams remain connected.
-Persisted binding, cursors and reply deduplication let restart resume execution state without
-replay. Do not delete state to reconnect. See protocol.md for exact schemas.
-
-## Legacy explicit collaboration
+## Open a session
 
 The operator changes to the authorized task workspace and runs
-`<plugin-dir>/start-bridge.sh open <session-id>` from Git
-Bash. The session ID and workspace are runtime inputs, not configuration. Before
+`<plugin-dir>/start-bridge.sh open <session-url>` from Git
+Bash. Paste the full HAPI session URL or supply its UUID. The URL supplies the
+session UUID. The bridge connects to the configured `hub_url`. The session and
+workspace are runtime inputs, not configuration. Before
 sending anything, the bridge validates the launch workspace, CLI, and
 required configuration.
-Explicit `open` and `run` retain their existing behavior and reject blue automatic
-connection envelopes. Independent explicit workers support concurrent sessions.
+Run one worker per session to serve multiple sessions concurrently.
 After preflight passes, it binds before sending OPEN, then waits for subsequent
 EXEC, TASK, ANSWER and CANCEL messages. OPEN alone does not initiate a check.
 
-OPEN contains only protocol, type, event ID, Bridge version, and session reference. Never
+OPEN contains only protocol, type, event ID, Bridge version, capabilities, and relative session reference. Never
 place credentials, a host, query parameters, repository/profile aliases, or task
 authority in it. Blue never needs to know where green stores the candidate or
 which tools are available. Each open invocation creates a new event ID. If its send outcome is ambiguous,
