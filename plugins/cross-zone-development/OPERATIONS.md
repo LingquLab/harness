@@ -22,7 +22,7 @@ Review failures log a safe category (HTTP status, connection/read failure, or re
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 0.9.0. Compare `Worker finished` with `Worker collect` to
+even without debug mode. The Bridge version is 0.9.1. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.
@@ -33,6 +33,12 @@ share only the timing entries needed for diagnosis.
 
 Message-request timing entries include `session=<UUID>` and page direction
 (`latest`, `after`, `before`).
+
+If an active listener receives incompatible pagination, it fetches a fresh
+snapshot and queues an OPEN for the same session. It retains accepted tasks and
+pending results. Resend unacknowledged instructions after the new OPEN, since the
+snapshot can skip messages the listener had not accepted. If the snapshot is
+also incompatible, the listener retries while continuing to process saved work.
 
 ## Green runtime setup
 

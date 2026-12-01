@@ -12,7 +12,7 @@ from .egress import failure_detail, review
 from .execution import DirectExecutor
 from .reviewer import OpenAIReviewer
 from .hapi import HapiError
-from .protocol import ProtocolError, assistant_text, canonical, fingerprint, format_rejection, parse, wire
+from .protocol import ProtocolError, assistant_text, canonical, fingerprint, format_rejection, open_event, parse, wire
 from .scheduling import SessionSync
 from .store import Store
 
@@ -41,17 +41,55 @@ class Bridge:
         return (self.client.access_key, self.client.token,
                 self.config.get("exec_review", {}).get("api_key"))
 
+    def _message_page(self, **query):
+        response = self.client.messages(self.config["session_id"], **query)
+        page = response.get("page")
+        messages = response.get("messages")
+        if (not isinstance(page, dict) or "epoch" not in page
+                or not isinstance(messages, list) or not all(isinstance(row, dict) for row in messages)):
+            raise CursorReset("Hub returned an incompatible message page")
+        return page, messages
+
+    @staticmethod
+    def _page_cursor(page, at_key, seq_key):
+        if at_key not in page or seq_key not in page:
+            raise CursorReset("Hub message page is missing cursor fields")
+        at, seq = page[at_key], page[seq_key]
+        if (at is not None and type(at) is not int) or (seq is not None and type(seq) is not int):
+            raise CursorReset("Hub message page has invalid cursor fields")
+        return {"at": at, "seq": seq, "epoch": page["epoch"]}
+
+    @staticmethod
+    def _has_more(page):
+        if type(page.get("hasMore")) is not bool:
+            raise CursorReset("Hub message page is missing a valid hasMore flag")
+        return page["hasMore"]
+
+    def _save_binding(self, cursor):
+        self.store.set_meta("cursor", cursor)
+        self.store.set_meta("bound_at", int(time.time() * 1000))
+
     def bind(self, *, fresh=False):
         if not fresh and self.store.get_meta("cursor") is not None:
             return
-        response = self.client.messages(self.config["session_id"], limit=1)
-        page = response["page"]
+        page = self.client.messages(self.config["session_id"], limit=1)["page"]
         cursor = {"at": page["snapshotHeadAt"], "seq": page["snapshotHeadSeq"], "epoch": page["epoch"]}
-        # An empty session has no valid `afterSeq`; latest-page bootstrap handles it.
+        # An empty session has no valid afterSeq; latest-page bootstrap handles it.
         with self.store.db:
-            self.store.set_meta("cursor", cursor)
-            self.store.set_meta("bound_at", int(time.time() * 1000))
+            self._save_binding(cursor)
         LOG.info("Bound to current message head; historical commands skipped")
+
+    def _reopen_listener(self, *, announce):
+        page, _ = self._message_page(limit=1)
+        cursor = self._page_cursor(page, "snapshotHeadAt", "snapshotHeadSeq")
+        with self.store.db:
+            self._save_binding(cursor)
+            if announce:
+                event = open_event("sessions/" + self.config["session_id"])
+                self.store.db.execute("INSERT INTO outbox(id,text,created) VALUES (?,?,?)",
+                                      (event["event_id"], wire(event, readable=True), time.time()))
+        LOG.warning("Reopened listener at the current message head; accepted tasks and pending results retained. "
+                    "Resend unacknowledged instructions that may have been skipped.")
 
     def prepare_open(self):
         """Start a fresh listening interaction without replaying retained work."""
@@ -76,10 +114,9 @@ class Bridge:
     def _rebind_after_reset(self, page):
         # Use the server's new snapshot, never an old sequence in a new epoch.
         # Rebinding affects delivery position only; durable execution facts stay.
-        cursor = {"at": page["snapshotHeadAt"], "seq": page["snapshotHeadSeq"], "epoch": page["epoch"]}
+        cursor = self._page_cursor(page, "snapshotHeadAt", "snapshotHeadSeq")
         with self.store.db:
-            self.store.set_meta("cursor", cursor)
-            self.store.set_meta("bound_at", int(time.time() * 1000))
+            self._save_binding(cursor)
         LOG.warning("Message history cursor reset; rebound to the current message head without replaying history. "
                     "Existing tasks, receipts, deduplication and pending results are retained. "
                     "Commands not accepted before the reset may have been skipped; resend any unacknowledged instruction.")
@@ -134,35 +171,37 @@ class Bridge:
             query = {"limit": 100}
             if cursor["seq"] is not None:
                 query.update(afterAt=cursor["at"], afterSeq=cursor["seq"], epoch=cursor["epoch"])
-            response = self.client.messages(self.config["session_id"], **query)
-            page = response["page"]
+            page, messages = self._message_page(**query)
             if page.get("reset") or page["epoch"] != cursor["epoch"]:
                 self._rebind_after_reset(page)
                 return
-            messages = response["messages"]
-            if cursor["seq"] is None and page["hasMore"]:
+            has_more = self._has_more(page)
+            if cursor["seq"] is None and has_more:
                 # Empty-at-bind sessions may produce more than a page before first poll.
                 pages = [messages]
                 before = page
                 for _ in range(1000):
-                    older = self.client.messages(self.config["session_id"], limit=100,
-                                                 beforeAt=before["nextBeforeAt"], beforeSeq=before["nextBeforeSeq"])
-                    if older["page"]["epoch"] != cursor["epoch"]:
-                        self._rebind_after_reset(older["page"])
+                    oldest = self._page_cursor(before, "nextBeforeAt", "nextBeforeSeq")
+                    if oldest["seq"] is None:
+                        raise CursorReset("Hub message page is missing a before cursor")
+                    before, older = self._message_page(limit=100, beforeAt=oldest["at"], beforeSeq=oldest["seq"])
+                    if before["epoch"] != cursor["epoch"]:
+                        self._rebind_after_reset(before)
                         return
-                    pages.append(older["messages"])
-                    before = older["page"]
-                    if not before["hasMore"]:
+                    pages.append(older)
+                    if not self._has_more(before):
                         break
                 else:
                     raise CursorReset("Bootstrap history exceeds supported bound")
                 messages = [m for p in reversed(pages) for m in p]
             if cursor["seq"] is None:
-                next_cursor = {"at": page["snapshotHeadAt"], "seq": page["snapshotHeadSeq"], "epoch": page["epoch"]}
+                next_cursor = self._page_cursor(page, "snapshotHeadAt", "snapshotHeadSeq")
             else:
                 if page.get("direction") != "after":
                     raise CursorReset("Hub does not support the required after cursor")
-                next_cursor = {"at": page["nextAfterAt"], "seq": page["nextAfterSeq"], "epoch": page["epoch"]}
+                next_cursor = self._page_cursor(page, "nextAfterAt", "nextAfterSeq")
+                if next_cursor["seq"] is None or (has_more and next_cursor["seq"] <= cursor["seq"]):
+                    raise CursorReset("Hub pagination made no progress")
             with self.store.db:
                 for message in messages:
                     try:
@@ -176,10 +215,8 @@ class Bridge:
                                               (rejection["event_id"], wire(rejection, readable=True), time.time()))
                         LOG.warning("Malformed cross-zone envelope rejected: %s", exc)
                 self.store.set_meta("cursor", next_cursor)
-            if not page["hasMore"] or cursor["seq"] is None:
+            if not has_more or cursor["seq"] is None:
                 return
-            if cursor == next_cursor:
-                raise CursorReset("Hub pagination made no progress")
             cursor = next_cursor
 
     def _complete(self, task, result, recovery):
@@ -324,12 +361,25 @@ class Bridge:
         sync = SessionSync(self.config["poll_seconds"], self.wake)
         if self.config["sse"]:
             threading.Thread(target=self.client.listen, args=(self.config["session_id"], sync, self.stop), daemon=True).start()
+        reopen_pending = announced = False
         try:
             while not self.stop.is_set():
                 self.wake.clear()
                 if sync.due(time.monotonic()):
                     try:
-                        self.catch_up()
+                        if not reopen_pending:
+                            try:
+                                self.catch_up()
+                                announced = False
+                            except CursorReset as exc:
+                                LOG.warning("Incompatible Hub pagination; reopening listener (%s)", exc)
+                                reopen_pending = True
+                        if reopen_pending:
+                            self._reopen_listener(announce=not announced)
+                            reopen_pending = False
+                            announced = True
+                    except CursorReset as exc:
+                        LOG.warning("Hub snapshot is incompatible; will retry reopening (%s)", exc)
                     except HapiError as exc:
                         LOG.warning("Hub unavailable; retrying (%s)", exc)
                 self.work()

@@ -379,8 +379,12 @@ expectations. Bridge returns successful stdout directly in the RESULT summary,
 labelled as having no AI review. Stdout must be valid UTF-8, at most 65536 bytes,
 with no control characters other than newline/tab (CRLF is normalized to LF);
 stderr must be empty. It is
-never truncated. Unexpected output is withheld as NEEDS_HUMAN. Nonzero exits and
-other execution failures withhold output and retain authoritative execution status.
+never truncated. Unexpected output is withheld as NEEDS_HUMAN. A nonzero exit in
+direct mode retains authoritative execution status and includes a bounded stderr
+excerpt, including any Python traceback, in RESULT detail after credential
+redaction. The bridge reads at most the final 3000 bytes of stderr and caps the
+JSON-encoded detail at 4000 bytes. Failed stdout stays local. An EXEC that
+requested AI review keeps its review and fallback export rules.
 Existing secret-pattern, known-secret and final 73728-byte envelope checks still
 apply; rejection never triggers automatic rerun or AI fallback.
 

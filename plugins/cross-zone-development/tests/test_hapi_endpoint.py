@@ -32,6 +32,26 @@ class HubEndpointTests(unittest.TestCase):
                          {"text": "result", "localId": "stable-id", "deliveryMode": "queue"})
         self.assertEqual(request.get_header("Authorization"), "Bearer jwt")
 
+    def test_response_body_timeouts_are_hapi_errors(self):
+        for operation, authenticate_first in (
+            (self.client.authenticate, False),
+            (lambda: self.client.messages("blue", limit=1), True),
+            (lambda: self.client.send("blue", "result", "stable-id"), True),
+        ):
+            with self.subTest(operation=operation):
+                self.client.token = None
+                stalled = response({})
+                stalled.read = Mock(side_effect=TimeoutError("The read operation timed out"))
+                replies = [response({"token": "jwt"}), stalled] if authenticate_first else [stalled]
+                self.client.opener.open.reset_mock()
+                self.client.opener.open.side_effect = replies
+                with self.assertLogs("cross_zone.hapi", level="WARNING") as logs:
+                    with self.assertRaises(HapiError):
+                        operation()
+                self.assertIn("HTTP body read failed", "\n".join(logs.output))
+                self.assertTrue(stalled.closed)
+                self.assertEqual(self.client.opener.open.call_count, len(replies))
+
     def test_event_stream_uses_configured_hub(self):
         stream = io.BytesIO(b"data: {}\n\n")
         self.client.opener.open.return_value = stream
