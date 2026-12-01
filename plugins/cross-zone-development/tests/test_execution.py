@@ -480,6 +480,28 @@ class ExecutionBridgeTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail("executor did not settle")
 
+    def test_failed_direct_exec_returns_redacted_stderr_and_traceback(self):
+        script = (
+            "import sys\n"
+            "print('green-only stdout')\n"
+            "sys.stderr.write('early-only stderr ' * 200 + '\\n')\n"
+            "sys.stderr.write('native stderr: test-secret-not-exported\\n')\n"
+            "sys.stderr.write('password=unsafe-value\\n')\n"
+            "raise AssertionError('smoke failed')\n"
+        )
+        self.ingest(compact_exec(execution={"interpreter": "python", "script": script}))
+        result = self.finish()
+        self.assertEqual(result["status"], "FAIL")
+        self.assertEqual(result["execution"], {"status": "EXITED", "exit_code": 1})
+        detail = result["detail"]
+        for text in ("earlier stderr omitted", "native stderr: [REDACTED]", "Traceback",
+                     "AssertionError: smoke failed"):
+            self.assertIn(text, detail)
+        for text in ("early-only stderr", "green-only stdout", "test-secret-not-exported", "unsafe-value"):
+            self.assertNotIn(text, detail)
+        self.assertLessEqual(len(json.dumps(detail, ensure_ascii=False).encode()), 4000)
+        self.assertEqual(self.reviewer.calls, [])
+
     def test_exec_default_and_false_send_only_final_result_with_or_without_review(self):
         for iteration, factory in enumerate((compact_exec, exec_task,
                                              lambda **kw: compact_exec(need_ack=False, **kw)), 1):

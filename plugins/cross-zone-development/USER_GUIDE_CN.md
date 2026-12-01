@@ -104,8 +104,10 @@ Windows `.bat`、`.cmd` 文件也需要显式解释器。Python 脚本使用 Bri
 EXEC 在 `.state/<session-id>/` 执行，不支持通过协议指定 cwd、环境变量或 profile。
 需要访问其他路径时，应在已授权的命令范围内明确访问，不能据此扩大工作权限。
 
-EXEC 的 `ai_review` 默认为 `false`。直接返回要求 stdout 为有效 UTF-8、
-最多 65536 字节，stderr 为空；异常输出会被扣留，不会截断后强行返回。
+EXEC 的 `ai_review` 默认为 `false`。命令成功时，直接返回要求 stdout 为有效 UTF-8、
+最多 65536 字节，且 stderr 为空。命令以非零码退出时，RESULT 的 `detail` 会附上
+stderr 末尾的有限片段，包括该片段内的 Python traceback。Bridge 会先遮盖识别到的凭据，
+并限制 `detail` 的 JSON 编码长度为 4000 字节。完整输出保存在绿区。
 PASS 表示命令退出为零且结果通过输出校验，并不表示 AI 独立验证了业务目标。
 因此，失败条件必须让脚本以非零码退出，而不是只打印“失败”。
 

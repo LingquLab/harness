@@ -20,6 +20,7 @@ CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 OUTPUT_LIMIT = 32 * 1024 * 1024
 DISPLAY_CHUNK_BYTES = 8192
 DISPLAY_LINES = 40
+FAILURE_STDERR_BYTES = 3000
 
 
 def facts(status, exit_code=None):
@@ -70,20 +71,40 @@ class _ExecStreamLog:
                 self.reader.close()
 
 
+def _failure_stderr(stderr):
+    try:
+        with stderr.open("rb") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - FAILURE_STDERR_BYTES))
+            captured = stream.read(FAILURE_STDERR_BYTES)
+    except OSError:
+        return ""
+    if size > FAILURE_STDERR_BYTES:
+        # A partial first line could omit the label needed to redact a credential.
+        captured = captured.partition(b"\n")[2]
+    excerpt = captured.decode("utf-8", errors="replace").replace("\r\n", "\n").strip("\n")
+    if size > FAILURE_STDERR_BYTES:
+        excerpt = "[earlier stderr omitted]\n" + excerpt
+    return excerpt
+
+
 class DirectExecutor:
     def __init__(self, config, reviewer):
         self.config, self.reviewer = config, reviewer
 
     @staticmethod
     def _direct_result(request, execution, stdout, stderr):
-        # Only successful, small stdout is eligible for direct export. Never
-        # return stderr or exception text from the command through this path.
         if execution["status"] != "EXITED" or execution["exit_code"] != 0:
             status = {"TIMED_OUT": "TIMED_OUT", "OUTPUT_LIMIT": "NEEDS_HUMAN",
                       "START_FAILED": "BLOCKED", "NOT_STARTED": "BLOCKED",
                       "EXECUTION_ERROR": "NEEDS_HUMAN"}.get(execution["status"], "FAIL")
+            detail = "Direct command did not exit successfully; stdout remains green-local."
+            if status == "FAIL" and execution["status"] == "EXITED" and not request.get("ai_review", False):
+                excerpt = _failure_stderr(stderr)
+                if excerpt:
+                    detail += "\nCaptured stderr:\n" + excerpt
             return {"failure": "direct_execution_failed", "status": status,
-                    "detail": "Direct command did not exit successfully; output remains green-local.",
+                    "detail": detail,
                     "execution": execution}
         reasons = []
         summary = ""
