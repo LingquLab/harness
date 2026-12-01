@@ -71,6 +71,37 @@ class BridgeLoopTests(unittest.TestCase):
                 bridge.run()
             return messages.call_count
 
+    def test_body_timeout_keeps_bridge_running_and_retries_same_outbox_message(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = config(directory)
+            cfg.update(poll_seconds=5, sse=False)
+            client = HapiClient(cfg["hub_url"], "fixture-key")
+            client.token, client.expires = "jwt", float("inf")
+            stalled = io.BytesIO()
+            stalled.read = Mock(side_effect=TimeoutError("The read operation timed out"))
+            client.opener.open = Mock(side_effect=[stalled, io.BytesIO(b'{"ok": true}')])
+            bridge = Bridge(cfg, client)
+            with bridge.store.db:
+                bridge.store.db.execute("INSERT INTO outbox(id,text,created) VALUES (?,?,?)",
+                                        ("stable-id", "result", 0))
+
+            def wait(_timeout):
+                if client.opener.open.call_count == 1:
+                    sent = bridge.store.db.execute("SELECT sent FROM outbox").fetchone()[0]
+                    self.assertFalse(sent)
+                else:
+                    sent = bridge.store.db.execute("SELECT sent FROM outbox").fetchone()[0]
+                    self.assertTrue(sent)
+                    bridge.stop.set()
+
+            with patch.object(bridge, "catch_up"), \
+                    patch.object(bridge.wake, "wait", side_effect=wait), \
+                    self.assertLogs("cross_zone.controller", level="WARNING") as logs:
+                bridge.run()
+            first, retry = [call.args[0] for call in client.opener.open.call_args_list]
+            self.assertEqual(first.data, retry.data)
+            self.assertIn("Outbound messages retained for retry", "\n".join(logs.output))
+
     def test_worker_wakes_preserve_rest_fallback_cadence(self):
         self.assertEqual(self.run_loop(False), 3)  # t=0,5,10
 

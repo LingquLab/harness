@@ -1,5 +1,6 @@
 """Prefix-preserving HTTP client. Credentials are never placed in URLs or logs."""
 
+from http.client import HTTPException
 import json
 import logging
 import re
@@ -82,6 +83,10 @@ class HapiClient:
         try:
             with response:
                 body = response.read(16 * 1024 * 1024 + 1)
+        except (OSError, HTTPException) as exc:
+            LOG.warning("HTTP body read failed response=%s error=%s elapsed_ms=%.1f",
+                        id(response), type(exc).__name__, (time.monotonic() - started) * 1000)
+            raise HapiError() from None
         finally:
             LOG.debug("HTTP body end response=%s elapsed_ms=%.1f", id(response),
                       (time.monotonic() - started) * 1000)
