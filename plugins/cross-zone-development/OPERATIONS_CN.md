@@ -32,6 +32,10 @@ HAPI REST 和 SSE 都使用配置的 `hub_url`。会话网址只用于提取 UUI
 消息请求耗时日志增加 `session=<UUID>` 和分页方向（`latest`、`after`、`before`）。
 不打印会话标题或原始查询参数值。
 
+监听期间遇到不兼容的分页响应时，Bridge 会重新读取会话快照，并向同一会话发送 OPEN。
+已接收的任务和待发结果会保留。重新绑定可能跳过尚未接收的消息，蓝区收到新的 OPEN 后应核对并重发未确认的指令。
+如果快照也不兼容，Bridge 会继续处理已保存的任务，并重试获取快照。
+
 ## 绿区运行时安装
 
 插件已经包含 Python Bridge [`cross_zone`](cross_zone)、Git Bash 启动脚本

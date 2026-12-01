@@ -34,6 +34,12 @@ share only the timing entries needed for diagnosis.
 Message-request timing entries include `session=<UUID>` and page direction
 (`latest`, `after`, `before`).
 
+If an active listener receives incompatible pagination, it fetches a fresh
+snapshot and queues an OPEN for the same session. It retains accepted tasks and
+pending results. Resend unacknowledged instructions after the new OPEN, since the
+snapshot can skip messages the listener had not accepted. If the snapshot is
+also incompatible, the listener retries while continuing to process saved work.
+
 ## Green runtime setup
 
 The plugin ships the Python Bridge in [`cross_zone`](cross_zone), its Git Bash

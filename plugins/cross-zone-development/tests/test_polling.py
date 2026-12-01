@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from cross_zone.controller import Bridge
 from cross_zone.hapi import HapiClient, HapiError
 from cross_zone.scheduling import SessionSync
-from test_bridge import FakeClient, config, general_task
+from test_bridge import FakeClient, config, general_task, message
 
 
 class SessionSyncTests(unittest.TestCase):
@@ -101,6 +101,54 @@ class BridgeLoopTests(unittest.TestCase):
             first, retry = [call.args[0] for call in client.opener.open.call_args_list]
             self.assertEqual(first.data, retry.data)
             self.assertIn("Outbound messages retained for retry", "\n".join(logs.output))
+
+    def test_incompatible_pagination_reopens_without_replaying_or_dropping_tasks(self):
+        for problem in ("missing-page", "wrong-direction", "stalled-cursor"):
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as directory:
+                cfg = config(directory)
+                cfg.update(poll_seconds=5, sse=False)
+                client = FakeClient()
+                accepted = general_task(task_id="accepted")
+                client.rows = [message(accepted, 1)]
+                bridge = Bridge(cfg, client)
+                bridge.max_concurrent_tasks = 0
+                bridge.bind()
+                with bridge.store.db:
+                    bridge._accept(accepted)
+
+                client.rows.append(message(general_task(task_id="skipped"), 2))
+                snapshot = client.messages(cfg["session_id"], limit=1)
+                healthy = client.messages(cfg["session_id"], limit=100, afterSeq=2)
+                bad = client.messages(cfg["session_id"], limit=100, afterSeq=1)
+                if problem == "missing-page":
+                    del bad["page"]
+                elif problem == "wrong-direction":
+                    bad["page"]["direction"] = "latest"
+                else:
+                    bad["page"].update(hasMore=True, nextAfterAt=1000, nextAfterSeq=1)
+
+                clock = [0]
+                def wait(timeout):
+                    clock[0] += timeout
+                    self.assertEqual(bridge.store.get_task("accepted", 1)["state"], "QUEUED")
+                    self.assertIsNone(bridge.store.get_task("skipped", 1))
+                    if clock[0] >= 15:
+                        bridge.stop.set()
+
+                with patch.object(client, "messages", side_effect=[bad, {}, snapshot, healthy]) as fetch, \
+                        patch("cross_zone.controller.time.monotonic", side_effect=lambda: clock[0]), \
+                        patch.object(bridge.wake, "wait", side_effect=wait), \
+                        self.assertLogs("cross_zone.controller", level="WARNING"):
+                    bridge.run()
+
+                first, failed_reopen, reopened, resumed = [call.kwargs for call in fetch.call_args_list]
+                self.assertEqual(first["afterSeq"], 1)
+                self.assertEqual(failed_reopen, {"limit": 1})
+                self.assertEqual(reopened, {"limit": 1})
+                self.assertEqual(resumed["afterSeq"], 2)
+                opens = [event for _, event in client.sent if event["type"] == "OPEN"]
+                self.assertEqual(len(opens), 1)
+                self.assertEqual(opens[0]["session_url"], "sessions/" + cfg["session_id"])
 
     def test_worker_wakes_preserve_rest_fallback_cadence(self):
         self.assertEqual(self.run_loop(False), 3)  # t=0,5,10
