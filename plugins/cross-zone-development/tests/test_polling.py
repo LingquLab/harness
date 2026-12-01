@@ -116,7 +116,7 @@ class BridgeLoopTests(unittest.TestCase):
                 with bridge.store.db:
                     bridge._accept(accepted)
 
-                client.rows.append(message(general_task(task_id="skipped"), 2))
+                client.rows.append(message(general_task(task_id="skipped", event_id="blue-skipped"), 2))
                 snapshot = client.messages(cfg["session_id"], limit=1)
                 healthy = client.messages(cfg["session_id"], limit=100, afterSeq=2)
                 bad = client.messages(cfg["session_id"], limit=100, afterSeq=1)
