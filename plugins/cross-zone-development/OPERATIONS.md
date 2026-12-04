@@ -22,7 +22,7 @@ Review failures log a safe category (HTTP status, connection/read failure, or re
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 0.9.5. Compare `Worker finished` with `Worker collect` to
+even without debug mode. The Bridge version is 0.9.6. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.
@@ -168,7 +168,7 @@ green CLI may take more than five minutes to initialize and complete.
 
 TASK/EXEC/ANSWER/CANCEL and ACK/PROGRESS/QUESTION/RESULT/REJECTED use v3
 semantics. ACK/PROGRESS use compact task/iteration notifications; immediate
-starts omit a pending ACK. Messages use JSON code blocks (one JSON line for RESULT) after the
+starts omit a pending ACK. Green sends JSON code blocks (one JSON line for RESULT). Blue commands retain the
 protocol marker; legacy plain JSON and full notifications remain valid.
 TASK messages do not carry repository/profile aliases. Results bind
 to the exact task, iteration, and HAPI session, and to the

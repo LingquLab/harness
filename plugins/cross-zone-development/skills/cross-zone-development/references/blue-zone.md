@@ -21,9 +21,9 @@ history and recovery state when the operator upgrades.
 
 ## Receive green OPEN
 
-When a user message contains OPEN, validate its exact schema, Bridge version, and session
-reference under protocol.md. Confirm that `session_url` identifies this current,
-authorized HAPI conversation. OPEN means the bridge has preflighted its own local
+Validate the incoming OPEN schema and Bridge version in the current conversation.
+The receiving conversation supplies the binding. Do not call inspect_peer for OPEN,
+including when an older Bridge includes a session_url. OPEN means the bridge has preflighted its own local
 workspace; blue neither requests nor names a repository, path, or tool policy.
 
 If accepted, treat OPEN as a fresh connection. When a clear, authorized unfinished

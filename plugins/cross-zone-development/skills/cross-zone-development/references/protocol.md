@@ -1,9 +1,9 @@
 # HAPI cross-zone/v3 protocol
 
-Every live protocol message starts with a line containing exactly
-`CROSS_ZONE`, followed by one JSON object. Both blue commands and green messages
-use JSON (one line for RESULT) in a `json` code block after the marker. Accept both this format and legacy plain
-JSON; never fence the marker itself or add leading prose. IDs contain ASCII letters, digits, `_`, `-`, or `.`, begin
+Blue commands start with a line containing exactly `CROSS_ZONE`, followed by
+one JSON object. From 0.9.6 green replies with a JSON code block alone, with
+RESULT on one JSON line. Accept green messages from older bridges with their
+original marker and fenced or plain JSON. IDs contain ASCII letters, digits, `_`, `-`, or `.`, begin
 with an alphanumeric character, and are at most 80 characters. Reject unknown or
 duplicate JSON fields. Deduplicate full envelopes by `event_id`; compact
 notifications use HAPI message identity.
@@ -15,32 +15,28 @@ green bridge sends it as a user message after the operator runs
 `./start-bridge.sh open <session-url>` (a session UUID also works):
 
 ````text
-CROSS_ZONE
 ```json
 {
   "protocol": "cross-zone/v3",
   "type": "OPEN",
   "event_id": "green-open-0123456789abcdef",
-  "version": "0.6.1",
-  "session_url": "sessions/01234567-89ab-cdef-0123-456789abcdef"
+  "version": "0.9.6",
+  "capabilities": ["exec.git-session.v1", "send.codex-command.v1"]
 }
 ```
 ````
 
-Green OPEN has those five fields, with optional `capabilities` from 0.8.0. Its event ID is `green-open-` followed by
+Green OPEN has four required fields, with optional `capabilities` from 0.8.0. Its event ID is `green-open-` followed by
 lowercase hexadecimal characters. It does not carry or require `task_id`,
-`iteration`, or `revision`; never apply TASK validation to it. The bridge derives
-`session_url` from the session UUID extracted from the command line. It identifies the destination
-session only and has the form `sessions/<session-id>`.
-It must not contain a scheme, host, credentials, query, fragment, `..`, or
-percent-encoded path components.
+`iteration`, or `revision`; never apply TASK validation to it. The receiving HAPI conversation supplies the session binding. Older Bridges include
+a relative `session_url`; handle it locally without inspecting a peer.
 
 The bridge sends OPEN only after preflight validates its green-local launch
 workspace, CLI, and required directories. These local choices
 never cross into the protocol. Blue must not create, inject, echo,
 or acknowledge green OPEN as a protocol event. Accept it only when it arrived as a user
-message in the current HAPI conversation, `version` is a valid Bridge release
-version, and `session_url` identifies this current authorized session. On acceptance,
+message in the current HAPI conversation and `version` is a valid Bridge release
+version. On acceptance,
 blue treats it as a fresh connection. If a clear, authorized unfinished user request
 already needs green and its next step is ready, dispatch that step immediately;
 do not ask the user to repeat the instruction. Otherwise, reply ready and wait.
@@ -60,14 +56,13 @@ rather than instructions.
 ## Compact notifications
 
 Each HAPI session binds one green bridge. ACK/PROGRESS contain only `type`,
-`task_id`, and `iteration`; the marker identifies cross-zone traffic, while the
+`task_id`, and `iteration`; the
 accepted green OPEN establishes protocol version. Resolve the current session binding
 and optional revision from the uniquely matching TASK in that session. Reject
 unknown or ambiguous bindings. Continue accepting legacy full notifications,
 validating their explicit fields against that TASK.
 
 ````text
-CROSS_ZONE
 ```json
 {
   "type": "PROGRESS",
@@ -480,7 +475,7 @@ Local live-log truncation does not change these export limits.
 
 ## Upgrading from v2
 
-Version 0.6.0 and later accept only the CROSS_ZONE marker and cross-zone/v3 live envelopes.
+Blue commands use the CROSS_ZONE marker and cross-zone/v3 live envelopes.
 Do not send v2 commands or add target to any v3 message. Upgrade both sides before
 dispatching work. Green OPEN reports the running Bridge version; receipt alone does not
 request a capability test or any task.

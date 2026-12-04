@@ -112,12 +112,12 @@ def config(directory):
 
 class OpenTests(unittest.TestCase):
     def test_open_event_is_green_only(self):
-        event = open_event("sessions/19146292-52a4-4094-9cd5-6086b0c3ec05")
+        event = open_event()
         self.assertEqual(event["protocol"], "cross-zone/v3")
         self.assertEqual(event["type"], "OPEN")
-        self.assertEqual(event["version"], "0.9.5")
+        self.assertEqual(event["version"], "0.9.6")
         self.assertNotIn("target", event)
-        self.assertIn(event["session_url"], event["session_url"])
+        self.assertNotIn("session_url", event)
         self.assertIn("green-open-", event["event_id"])
         # Blue cannot inject an OPEN envelope; it must be green-originated.
         with self.assertRaises(ProtocolError):
@@ -303,9 +303,10 @@ class CliErrorTests(unittest.TestCase):
                 client.assert_called_once_with(value["hub_url"], "test-local-key")
                 target, payload, event_id = client.return_value.send.call_args.args
                 self.assertEqual(target, session_id)
+                self.assertTrue(payload.startswith("```json\n"))
                 event = read_wire(payload)
                 self.assertEqual(event["event_id"], event_id)
-                self.assertEqual(event["session_url"], f"sessions/{session_id}")
+                self.assertNotIn("session_url", event)
                 self.assertEqual(Path(value["state_dir"]).name, session_id)
 
     def test_config_caps_questions_at_three(self):
@@ -334,6 +335,7 @@ class ProtocolTests(unittest.TestCase):
         readable = wire(event, readable=True)
         self.assertTrue(readable.startswith(MARKER + "```json\n{\n"))
         self.assertIn('\n  "type": "TASK"', readable)
+        self.assertIsNone(parse(readable.removeprefix(MARKER)))
         self.assertEqual(parse(readable), event)
         self.assertEqual(parse(wire(event)), event)
 
@@ -660,9 +662,9 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         for row in rows:
             if read_wire(row["text"])["type"] == "RESULT":
-                self.assertEqual(len(row["text"].splitlines()), 4)
+                self.assertEqual(len(row["text"].splitlines()), 3)
             else:
-                self.assertTrue(row["text"].startswith(MARKER + "```json\n{\n"))
+                self.assertTrue(row["text"].startswith("```json\n{\n"))
             self.assertTrue(row["text"].endswith("\n```"))
 
     def test_result_validation_failures_report_fields_and_limits(self):

@@ -85,7 +85,7 @@ class Bridge:
         with self.store.db:
             self._save_binding(cursor)
             if announce:
-                event = open_event("sessions/" + self.config["session_id"])
+                event = open_event()
                 self.store.db.execute("INSERT INTO outbox(id,text,created) VALUES (?,?,?)",
                                       (event["event_id"], wire(event, readable=True), time.time()))
         LOG.warning("Reopened listener at the current message head; accepted tasks and pending results retained. "

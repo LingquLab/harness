@@ -32,8 +32,7 @@ user message, and listens for subsequent
 
 Before sending OPEN, the bridge validates its launch workspace, CLI, and required
 directories. OPEN therefore advertises a
-ready worker without exposing where code lives. Blue validates that OPEN names
-the current authorized session. Follow the
+ready worker without exposing where code lives. Blue handles OPEN in the receiving conversation without calling inspect_peer. Follow the
 [blue upgrade guidance](references/blue-zone.md#remind-operators-to-upgrade)
 for older Bridge versions. If accepted, blue treats OPEN as a fresh connection.
 If the conversation already contains a clear, authorized unfinished request that

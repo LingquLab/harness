@@ -139,9 +139,9 @@ def _unique_object(pairs):
 
 
 def read_wire(text):
-    if not text or not text.startswith(MARKER):
+    if not text or not text.startswith((MARKER, "```json\n")):
         return None
-    body = text[len(MARKER):].strip()
+    body = text.removeprefix(MARKER).strip()
     if body.startswith("```json\n") and body.endswith("\n```"):
         body = body[len("```json\n"):-len("\n```")]
     try:
@@ -288,19 +288,15 @@ def wire(event, *, readable=False):
                 del event[key]
         if isinstance(event.get("execution"), dict):
             event["execution"] = {k: v for k, v in event["execution"].items() if v is not None}
-        return MARKER + "```json\n" + canonical(event) + "\n```"
+        return "```json\n" + canonical(event) + "\n```"
     if readable:
         body = json.dumps(event, ensure_ascii=False, sort_keys=True, indent=2)
-        return MARKER + "```json\n" + body + "\n```"
+        prefix = MARKER if event["type"] in {"TASK", "EXEC", "ANSWER", "CANCEL"} else ""
+        return prefix + "```json\n" + body + "\n```"
     return MARKER + canonical(event)
 
 
-def open_event(session_url):
-    """Green-originated OPEN envelope announcing a ready connection.
-
-    Not a control command: it carries no task binding and blue never echoes it.
-    session_url is the relative `sessions/<UUID>` reference constructed from the
-    command-line session UUID or URL. It is never read from configuration.
-    """
+def open_event():
+    """Announce readiness in the HAPI conversation selected by the operator."""
     return {"protocol": PROTOCOL, "type": "OPEN", "event_id": "green-open-" + uuid.uuid4().hex,
-            "capabilities": [*CAPABILITIES, "send.codex-command.v1"], "version": __version__, "session_url": session_url}
+            "capabilities": [*CAPABILITIES, "send.codex-command.v1"], "version": __version__}
