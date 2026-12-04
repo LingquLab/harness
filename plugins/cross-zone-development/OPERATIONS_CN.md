@@ -21,7 +21,7 @@ HAPI REST 和 SSE 都使用配置的 `hub_url`。会话网址只用于提取 UUI
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 0.9.1。对比 `Worker finished` 与 `Worker collect` 的时间，
+当前 Bridge 版本号为 1.0.0。对比 `Worker finished` 与 `Worker collect` 的时间，
 可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers` 和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。
