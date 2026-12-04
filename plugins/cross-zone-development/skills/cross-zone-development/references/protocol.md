@@ -100,8 +100,9 @@ returned information may be restricted or requires green AI filtering. In direct
 recovery, select safe bounded fields locally before returning output. Dispatch either mode only for authorized
 user work, including an existing ready request when green OPEN arrives.
 
-Only after an explicit user request for TASK mode, blue sends TASK as a top-level
-assistant message:
+Only after an explicit user request for TASK mode, blue sends TASK. With
+`send.codex-command.v1`, follow the command sender procedure in [blue-zone.md](blue-zone.md).
+The chat transport carries the same envelope in a top-level assistant message:
 
 ````text
 CROSS_ZONE

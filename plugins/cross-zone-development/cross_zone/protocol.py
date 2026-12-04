@@ -14,6 +14,12 @@ ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 
+# HAPI records the shell invocation beside stdout in Codex exec_command_end.
+# Accept one literal command and path; pipelines, substitutions and extra commands
+# must never turn unrelated tool output into a cross-zone instruction.
+SEND_COMMAND = re.compile(r"""(?:/bin/(?:ba)?sh -l?c )?(?P<quote>["']?)cross-zone-send [A-Za-z0-9_./-]+(?P=quote)""")
+
+
 class ProtocolError(ValueError):
     pass
 
@@ -44,6 +50,15 @@ def assistant_text(message):
     scope = data.get("scope")
     if isinstance(scope, dict) and scope.get("role") not in (None, "main", "root", "parent"):
         return None
+    if content.get("type") == "codex" and data.get("type") == "tool-call-result":
+        result = data.get("output")
+        if (not isinstance(result, dict) or data.get("is_error") is not False
+                or result.get("type") != "exec_command_end" or result.get("status") != "completed"
+                or result.get("exit_code") != 0 or not isinstance(result.get("command"), str)
+                or not SEND_COMMAND.fullmatch(result["command"])):
+            return None
+        stdout = result.get("stdout")
+        return stdout if isinstance(stdout, str) and stdout.startswith(MARKER) else None
     if content.get("type") == "codex" and data.get("type") == "message":
         return data.get("message") if isinstance(data.get("message"), str) else None
     if content.get("type") == "output" and data.get("type") == "assistant":
@@ -224,4 +239,4 @@ def open_event(session_url):
     command-line session UUID or URL. It is never read from configuration.
     """
     return {"protocol": PROTOCOL, "type": "OPEN", "event_id": "green-open-" + uuid.uuid4().hex,
-            "capabilities": CAPABILITIES, "version": __version__, "session_url": session_url}
+            "capabilities": [*CAPABILITIES, "send.codex-command.v1"], "version": __version__, "session_url": session_url}

@@ -46,7 +46,17 @@ than assuming task IDs isolate resources. Follow the protocol's scheduling rules
 
 All v3 messages omit `target`; the current HAPI session supplies the binding.
 Check the green OPEN Bridge version, then dispatch existing authorized work if ready; otherwise wait.
-Send TASK/EXEC/ANSWER/CANCEL with `CROSS_ZONE` outside an indented `json` code block.
+When green OPEN advertises `send.codex-command.v1` in a Codex session, write the
+authorized TASK/EXEC/ANSWER/CANCEL JSON object to a blue-local file with a simple
+path (letters, digits, underscore, dot, slash or hyphen). Run exactly
+`cross-zone-send /absolute/path/request.json` as its own shell command. The
+successful command output carries the request in the current session. Keep it in
+the command interaction; do not paste the envelope into chat or send it twice.
+Use the same task/iteration/event IDs to check an ambiguous delivery. Green replies
+through the existing user-message channel.
+
+If command sending was requested and the capability is missing, ask green to upgrade
+and reopen the session. For the existing chat transport, send TASK/EXEC/ANSWER/CANCEL with `CROSS_ZONE` outside an indented `json` code block.
 
 When dispatching green dependency/model downloads, apply the authorized
 [internal-proxy download policy](internal-network.md) in the exact EXEC command.
