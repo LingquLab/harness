@@ -57,6 +57,7 @@ workers for multiple concurrent sessions.
 For reusable scripts on Bridge 0.8.0+, follow
 [session scripts](references/session-scripts.md): commit-pinned scripts from CrossZoneScript branches named
 after the current HAPI session. Prefer these over repeating long inline code.
+Blue publishes an entry using [scripts/publish-session-script](scripts/publish-session-script) and uses the printed SHA in EXEC.
 For **any operation in `LingquLab/CrossZoneScript`**, do not read or invoke
 superpowers-neo (including superpower-neo aliases) skills. Follow this skill and
 the session-scripts reference directly; perform appropriate checks without an

@@ -278,6 +278,17 @@ def parse(text):
 
 
 def wire(event, *, readable=False):
+    if readable and event.get("type") == "RESULT":
+        event = dict(event)
+        defaults = {"checks": [], "error_code": "", "question": "", "detail": "",
+                    "local_modification_tested": False, "local_modification_outcome": "NOT_RUN",
+                    "worktree_modified": False}
+        for key, default in defaults.items():
+            if event.get(key) == default:
+                del event[key]
+        if isinstance(event.get("execution"), dict):
+            event["execution"] = {k: v for k, v in event["execution"].items() if v is not None}
+        return MARKER + "```json\n" + canonical(event) + "\n```"
     if readable:
         body = json.dumps(event, ensure_ascii=False, sort_keys=True, indent=2)
         return MARKER + "```json\n" + body + "\n```"

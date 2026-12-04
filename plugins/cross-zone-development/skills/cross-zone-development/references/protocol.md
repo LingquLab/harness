@@ -2,7 +2,7 @@
 
 Every live protocol message starts with a line containing exactly
 `CROSS_ZONE`, followed by one JSON object. Both blue commands and green messages
-use indented JSON in a `json` code block after the marker. Accept both this format and legacy plain
+use JSON (one line for RESULT) in a `json` code block after the marker. Accept both this format and legacy plain
 JSON; never fence the marker itself or add leading prose. IDs contain ASCII letters, digits, `_`, `-`, or `.`, begin
 with an alphanumeric character, and are at most 80 characters. Reject unknown or
 duplicate JSON fields. Deduplicate full envelopes by `event_id`; compact
@@ -316,7 +316,7 @@ CROSS_ZONE
 
 EXEC rejects `goal` in both review modes. TASK still requires goal/checks;
 reviewed EXEC requires checks. Direct EXEC can still supply checks, which are
-validated and bound to the result. Without supplied checks, the direct RESULT contains `checks: []`; PASS
+validated and bound to the result. Without supplied checks, the direct RESULT omits `checks` on 0.9.5+ (older versions send an empty array); PASS
 means exit zero and successful output/egress validation, not AI assessment of a
 business outcome. Encode all required conditions as command assertions. A script
 that prints a failing child status but itself exits zero has not asserted success.
@@ -424,6 +424,12 @@ ANSWER also carries `question_id` and `answer`; CANCEL has no additional fields.
 They affect only an exact matching task.
 
 ## Task results
+
+Bridge 0.9.5 serializes a RESULT as one JSON line. Empty checks, question,
+error code and detail are omitted, as are an unknown exit code and default
+local-modification fields (`false`, `NOT_RUN`). Treat missing checks as
+an empty list, and a missing exit code as unknown. Keep all reported failure
+details, nonempty checks and evidence of local changes when interpreting it.
 
 `egress_reviewed` belongs to the green-local agent-to-Bridge result schema,
 not the HAPI RESULT envelope. In AI-reviewed mode, green sets it to `true`

@@ -115,7 +115,7 @@ class OpenTests(unittest.TestCase):
         event = open_event("sessions/19146292-52a4-4094-9cd5-6086b0c3ec05")
         self.assertEqual(event["protocol"], "cross-zone/v3")
         self.assertEqual(event["type"], "OPEN")
-        self.assertEqual(event["version"], "0.9.4")
+        self.assertEqual(event["version"], "0.9.5")
         self.assertNotIn("target", event)
         self.assertIn(event["session_url"], event["session_url"])
         self.assertIn("green-open-", event["event_id"])
@@ -652,14 +652,17 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(sum(e["type"] == "RESULT" for e in events), 1)
         self.assertTrue(any(e["type"] == "REJECTED" for e in events))
 
-    def test_new_outbox_messages_are_indented_json_code_blocks(self):
+    def test_outbox_uses_one_json_line_for_results(self):
         self.bridge.bind()
         self.ingest(task())
         self.settle()
         rows = self.bridge.store.db.execute("SELECT text FROM outbox ORDER BY rowid").fetchall()
         self.assertEqual(len(rows), 2)
         for row in rows:
-            self.assertTrue(row["text"].startswith(MARKER + "```json\n{\n"))
+            if read_wire(row["text"])["type"] == "RESULT":
+                self.assertEqual(len(row["text"].splitlines()), 4)
+            else:
+                self.assertTrue(row["text"].startswith(MARKER + "```json\n{\n"))
             self.assertTrue(row["text"].endswith("\n```"))
 
     def test_result_validation_failures_report_fields_and_limits(self):
@@ -843,7 +846,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.row()["state"], "PASS")
         result = next(event for _, event in self.client.sent if event["type"] == "RESULT")
         self.assertEqual(result["status"], "PASS")
-        self.assertEqual(result["question"], "")
+        self.assertNotIn("question", result)
 
     def test_duplicate_session_commands_keep_dedup_identity(self):
         self.bridge.bind()
