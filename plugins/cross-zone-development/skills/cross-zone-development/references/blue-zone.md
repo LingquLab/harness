@@ -49,7 +49,9 @@ Check the green OPEN Bridge version, then dispatch existing authorized work if r
 When green OPEN advertises `send.codex-command.v1` in a Codex session, write the
 authorized TASK/EXEC/ANSWER/CANCEL JSON object to a blue-local file with a simple
 path (letters, digits, underscore, dot, slash or hyphen). Run exactly
-`cross-zone-send /absolute/path/request.json` as its own shell command. The
+`cross-zone-send /absolute/path/request.json` as its own shell command. With Bridge 0.9.3 or later, the same shell call may instead
+write the JSON with `cat > /absolute/path/request.json <<'EOF'`, close it with
+`EOF` on its own line, then run the sender on the next line with the same path. The
 successful command output carries the request in the current session. Keep it in
 the command interaction; do not paste the envelope into chat or send it twice.
 Use the same task/iteration/event IDs to check an ambiguous delivery. Green replies

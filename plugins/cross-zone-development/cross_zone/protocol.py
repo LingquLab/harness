@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shlex
 import uuid
 
 from . import __version__
@@ -14,10 +15,41 @@ ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 
-# HAPI records the shell invocation beside stdout in Codex exec_command_end.
-# Accept one literal command and path; pipelines, substitutions and extra commands
-# must never turn unrelated tool output into a cross-zone instruction.
-SEND_COMMAND = re.compile(r"""(?:/bin/(?:ba)?sh -l?c )?(?P<quote>["']?)cross-zone-send [A-Za-z0-9_./-]+(?P=quote)""")
+SEND_PATH = r"[A-Za-z0-9_./-]+"
+SEND_COMMAND = re.compile(rf"""(?:/bin/(?:ba)?sh -l?c )?(?P<quote>["']?)cross-zone-send {SEND_PATH}(?P=quote)""")
+WRITE_REQUEST = re.compile(
+    rf"cat[ \t]+>[ \t]*(?P<path>{SEND_PATH})[ \t]+<<(?P<quote>['\"])(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)"
+)
+
+
+def sender_output(command, stdout):
+    if not isinstance(stdout, str) or not stdout.startswith(MARKER):
+        return None
+    if SEND_COMMAND.fullmatch(command):
+        return stdout
+    if command.startswith(("/bin/bash ", "/bin/sh ")):
+        try:
+            args = shlex.split(command)
+        except ValueError:
+            return None
+        if len(args) != 3 or args[1] not in ("-c", "-lc"):
+            return None
+        command = args[2]
+    lines = command.removesuffix("\n").split("\n")
+    header = WRITE_REQUEST.fullmatch(lines[0])
+    if not header or len(lines) < 4:
+        return None
+    tag = header["tag"]
+    if lines[-2] != tag or tag in lines[1:-2] or lines[-1] != "cross-zone-send " + header["path"]:
+        return None
+    # A failed redirect can leave an older request at the same path.
+    try:
+        body = read_wire(MARKER + "\n".join(lines[1:-2]))
+        if isinstance(body, dict) and canonical(body) == canonical(read_wire(stdout)):
+            return stdout
+    except (ProtocolError, RecursionError):
+        return None
+    return None
 
 
 class ProtocolError(ValueError):
@@ -54,11 +86,9 @@ def assistant_text(message):
         result = data.get("output")
         if (not isinstance(result, dict) or data.get("is_error") is not False
                 or result.get("type") != "exec_command_end" or result.get("status") != "completed"
-                or result.get("exit_code") != 0 or not isinstance(result.get("command"), str)
-                or not SEND_COMMAND.fullmatch(result["command"])):
+                or result.get("exit_code") != 0 or not isinstance(result.get("command"), str)):
             return None
-        stdout = result.get("stdout")
-        return stdout if isinstance(stdout, str) and stdout.startswith(MARKER) else None
+        return sender_output(result["command"], result.get("stdout"))
     if content.get("type") == "codex" and data.get("type") == "message":
         return data.get("message") if isinstance(data.get("message"), str) else None
     if content.get("type") == "output" and data.get("type") == "assistant":
