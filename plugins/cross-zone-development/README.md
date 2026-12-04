@@ -22,7 +22,7 @@ The [Chinese user guide](USER_GUIDE_CN.md) covers setup and daily use. See [oper
 
 The Bridge contacts the configured HAPI Hub and, when output review is enabled, the configured inference endpoint. Commands run in the authorized green workspace and may contact the services selected for the task. Local configuration, execution receipts and logs remain in green. Candidate validation can create isolated checkouts; other file changes depend on the dispatched command. Commands are not automatically replayed after interruption, and uncertain effects require recovery checks.
 
-A local Bridge process is required; no Hooks or MCP server is bundled. The plugin is licensed under MIT.
+A local Bridge process is required in green. The optional [blue MCP prototype](BLUE_MCP.md) prepares commands and reads HAPI results. The plugin is licensed under MIT.
 
 ## Direct recovery after review failures
 

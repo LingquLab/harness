@@ -9,8 +9,12 @@ description = "HAPI blue/green AI bridge for Windows and CodeAgent compatible CL
 requires-python = ">=3.11"
 dependencies = []
 
+[project.optional-dependencies]
+blue-mcp = ["mcp>=1.20,<2"]
+
 [project.scripts]
 cross-zone = "cross_zone.cli:main"
+cross-zone-blue-mcp = "blue_mcp.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["cross_zone*"]
+include = ["cross_zone*", "blue_mcp*"]
