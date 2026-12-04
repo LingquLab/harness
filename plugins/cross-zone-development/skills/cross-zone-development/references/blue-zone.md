@@ -54,6 +54,10 @@ write the JSON with `cat > /absolute/path/request.json <<'EOF'`, close it with
 `EOF` on its own line, then run the sender on the next line with the same path. The
 successful command output carries the request in the current session. Keep it in
 the command interaction; do not paste the envelope into chat or send it twice.
+With Bridge and sender 0.9.4 or later, pass JSON directly using
+`cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line.
+For multiple requests in one shell call, repeat that block or write a separate
+file for each request and send each file once. Keep the entire stdout intact.
 Use the same task/iteration/event IDs to check an ambiguous delivery. Green replies
 through the existing user-message channel.
 

@@ -17,39 +17,62 @@ REVISION = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 SEND_PATH = r"[A-Za-z0-9_./-]+"
 SEND_COMMAND = re.compile(rf"""(?:/bin/(?:ba)?sh -l?c )?(?P<quote>["']?)cross-zone-send {SEND_PATH}(?P=quote)""")
-WRITE_REQUEST = re.compile(
-    rf"cat[ \t]+>[ \t]*(?P<path>{SEND_PATH})[ \t]+<<(?P<quote>['\"])(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)"
+HEREDOC_REQUEST = re.compile(
+    rf"(?:cat[ \t]+>[ \t]*(?P<path>{SEND_PATH})|cross-zone-send -)[ \t]+<<(?P<quote>['\"])(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)"
 )
 
 
-def sender_output(command, stdout):
+def sender_outputs(command, stdout):
     if not isinstance(stdout, str) or not stdout.startswith(MARKER):
-        return None
+        return []
     if SEND_COMMAND.fullmatch(command):
-        return stdout
+        return [stdout]
     if command.startswith(("/bin/bash ", "/bin/sh ")):
         try:
             args = shlex.split(command)
         except ValueError:
-            return None
+            return []
         if len(args) != 3 or args[1] not in ("-c", "-lc"):
-            return None
+            return []
         command = args[2]
-    lines = command.removesuffix("\n").split("\n")
-    header = WRITE_REQUEST.fullmatch(lines[0])
-    if not header or len(lines) < 4:
-        return None
-    tag = header["tag"]
-    if lines[-2] != tag or tag in lines[1:-2] or lines[-1] != "cross-zone-send " + header["path"]:
-        return None
-    # A failed redirect can leave an older request at the same path.
-    try:
-        body = read_wire(MARKER + "\n".join(lines[1:-2]))
-        if isinstance(body, dict) and canonical(body) == canonical(read_wire(stdout)):
-            return stdout
-    except (ProtocolError, RecursionError):
-        return None
-    return None
+
+    pending = {}
+    expected = []
+    lines = iter(command.removesuffix("\n").split("\n"))
+    for line in lines:
+        header = HEREDOC_REQUEST.fullmatch(line)
+        if header:
+            body = []
+            for line in lines:
+                if line == header["tag"]:
+                    break
+                body.append(line)
+            else:
+                return []
+            try:
+                event = json.loads("\n".join(body), object_pairs_hook=_unique_object)
+                if not isinstance(event, dict):
+                    return []
+                output = wire(event)
+            except (ValueError, RecursionError):
+                return []
+            path = header["path"]
+            if path is None:
+                expected.append(output)
+            elif path in pending:
+                return []
+            else:
+                pending[path] = output
+        else:
+            path = line.removeprefix("cross-zone-send ")
+            if path == line or path not in pending:
+                return []
+            expected.append(pending.pop(path))
+
+    # Verify every emitted envelope before delivering any part of the batch.
+    if pending or not expected or stdout.removesuffix("\n") != "\n".join(expected):
+        return []
+    return expected
 
 
 class ProtocolError(ValueError):
@@ -64,46 +87,46 @@ def fingerprint(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
-def assistant_text(message):
+def assistant_texts(message):
     """Match HAPI's Codex/Claude envelopes, excluding tools and sidechains."""
     envelope = message.get("content")
     if not isinstance(envelope, dict) or envelope.get("role") != "agent":
-        return None
+        return []
     content = envelope.get("content")
     if not isinstance(content, dict):
-        return None
+        return []
     data = content.get("data")
     if not isinstance(data, dict):
-        return None
+        return []
     if any(data.get(k) for k in ("isSidechain", "parentToolUseId", "parent_tool_use_id")):
-        return None
+        return []
     if data.get("scope_role") not in (None, "main", "root", "parent"):
-        return None
+        return []
     scope = data.get("scope")
     if isinstance(scope, dict) and scope.get("role") not in (None, "main", "root", "parent"):
-        return None
+        return []
     if content.get("type") == "codex" and data.get("type") == "tool-call-result":
         result = data.get("output")
         if (not isinstance(result, dict) or data.get("is_error") is not False
                 or result.get("type") != "exec_command_end" or result.get("status") != "completed"
                 or result.get("exit_code") != 0 or not isinstance(result.get("command"), str)):
-            return None
-        return sender_output(result["command"], result.get("stdout"))
+            return []
+        return sender_outputs(result["command"], result.get("stdout"))
     if content.get("type") == "codex" and data.get("type") == "message":
-        return data.get("message") if isinstance(data.get("message"), str) else None
+        return [data["message"]] if isinstance(data.get("message"), str) else []
     if content.get("type") == "output" and data.get("type") == "assistant":
         body = data.get("message", {})
         if not isinstance(body, dict):
-            return None
+            return []
         blocks = body.get("content")
         if isinstance(blocks, str):
-            return blocks
+            return [blocks]
         if isinstance(blocks, list) and all(
             isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
             for b in blocks
         ):
-            return "\n".join(b["text"] for b in blocks)
-    return None
+            return ["\n".join(b["text"] for b in blocks)]
+    return []
 
 
 def _unique_object(pairs):

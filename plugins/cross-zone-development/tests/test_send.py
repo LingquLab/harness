@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cross_zone.protocol import assistant_text, parse
+from cross_zone.protocol import assistant_texts, parse
 from cross_zone.send import main
 from test_bridge import general_task
 
@@ -25,22 +25,43 @@ class CommandSendTests(unittest.TestCase):
                   "command": '/bin/bash -lc "cross-zone-send /tmp/request.json"', "stdout": stdout.getvalue()}
         data = {"type": "tool-call-result", "is_error": False, "output": result}
         row = {"content": {"role": "agent", "content": {"type": "codex", "data": data}}}
-        self.assertEqual(parse(assistant_text(row)), event)
+        self.assertEqual(parse(assistant_texts(row)[0]), event)
         send = "cross-zone-send /tmp/request.json"
         script = "cat > /tmp/request.json <<'EOF'\n" + json.dumps(event, indent=2) + "\nEOF\n" + send
         for command in (script, shlex.join(["/bin/bash", "-lc", script])):
             result["command"] = command
-            self.assertEqual(parse(assistant_text(row)), event)
+            self.assertEqual(parse(assistant_texts(row)[0]), event)
         for command in (script + "; true", script + "\necho extra",
                         script.replace("<<'EOF'", "<<EOF"), script.replace(send, send + ".other"),
                         script.replace(json.dumps(event, indent=2), "{}"),
                         script.replace(json.dumps(event, indent=2), "EOF\necho extra")):
             result["command"] = command
-            self.assertIsNone(assistant_text(row))
+            self.assertEqual(assistant_texts(row), [])
         result["command"] = send
         for change in ({"exit_code": 1}, {"command": "cat /tmp/request.json"},
                        {"command": "cross-zone-send /tmp/request.json; cat other"}):
             data["output"] = {**result, **change}
-            self.assertIsNone(assistant_text(row))
+            self.assertEqual(assistant_texts(row), [])
         data.update(output=result, isSidechain=True)
-        self.assertIsNone(assistant_text(row))
+        self.assertEqual(assistant_texts(row), [])
+
+    def test_batch_and_stdin_match_every_sender_output(self):
+        from cross_zone.protocol import sender_outputs
+        events = [general_task(event_id=f"blue-{i}", task_id=f"task-{i}") for i in range(3)]
+        writes, sends, direct, outputs = [], [], [], []
+        for i, event in enumerate(events):
+            body = json.dumps(event)
+            with patch("sys.argv", ["cross-zone-send", "-"]), patch("sys.stdin", io.StringIO(body)):
+                with contextlib.redirect_stdout(io.StringIO()) as stdout:
+                    main()
+            outputs.append(stdout.getvalue())
+            heredoc = f"<<'EOF'\n{body}\nEOF"
+            writes.append(f"cat > /tmp/request-{i}.json {heredoc}")
+            sends.append(f"cross-zone-send /tmp/request-{i}.json")
+            direct.append(f"cross-zone-send - {heredoc}")
+        for script in ("\n".join(writes + sends), "\n".join(direct)):
+            command = '/bin/bash -lc "' + script.replace('"', '\\"') + '"'
+            stdout = "".join(outputs)
+            self.assertEqual([parse(text) for text in sender_outputs(command, stdout)], events)
+            for broken in (stdout[:-10], "".join(reversed(outputs)), stdout + outputs[0]):
+                self.assertEqual(sender_outputs(command, broken), [])

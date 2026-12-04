@@ -20,7 +20,7 @@ from cross_zone.config import load_config
 from cross_zone.controller import Bridge, CursorReset
 from cross_zone.egress import failure_detail, review
 from cross_zone.hapi import HapiClient, HapiError
-from cross_zone.protocol import MARKER, ProtocolError, assistant_text, open_event, parse, read_wire, wire
+from cross_zone.protocol import MARKER, ProtocolError, assistant_texts, open_event, parse, read_wire, wire
 
 
 def task(**changes):
@@ -115,7 +115,7 @@ class OpenTests(unittest.TestCase):
         event = open_event("sessions/19146292-52a4-4094-9cd5-6086b0c3ec05")
         self.assertEqual(event["protocol"], "cross-zone/v3")
         self.assertEqual(event["type"], "OPEN")
-        self.assertEqual(event["version"], "0.9.3")
+        self.assertEqual(event["version"], "0.9.4")
         self.assertNotIn("target", event)
         self.assertIn(event["session_url"], event["session_url"])
         self.assertIn("green-open-", event["event_id"])
@@ -345,7 +345,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_roundtrip_codex_and_claude(self):
         for flavor in ("codex", "output"):
-            self.assertEqual(parse(assistant_text(message(task(), 1, flavor))), task())
+            self.assertEqual(parse(assistant_texts(message(task(), 1, flavor))[0]), task())
 
     def test_null_payload_remains_an_invalid_protocol(self):
         with self.assertRaisesRegex(ProtocolError, "invalid_protocol"):
@@ -377,13 +377,13 @@ class ProtocolTests(unittest.TestCase):
     def test_ignore_user_tool_child_partial_and_examples(self):
         row = message(task(), 1)
         row["content"]["role"] = "user"
-        self.assertIsNone(assistant_text(row))
+        self.assertEqual(assistant_texts(row), [])
         row = message(task(), 1)
         row["content"]["content"]["data"]["type"] = "tool-call"
-        self.assertIsNone(assistant_text(row))
+        self.assertEqual(assistant_texts(row), [])
         row = message(task(), 1)
         row["content"]["content"]["data"]["scope_role"] = "child"
-        self.assertIsNone(assistant_text(row))
+        self.assertEqual(assistant_texts(row), [])
         self.assertIsNone(parse("Example:\n" + wire(task())))
         self.assertIsNone(parse("```json\n" + wire(task()) + "\n```"))
         with self.assertRaisesRegex(ProtocolError, "invalid_fields"):
