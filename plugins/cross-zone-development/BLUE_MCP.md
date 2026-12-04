@@ -19,7 +19,8 @@ Configure the MCP client to launch the installed `cross-zone-blue-mcp`
 executable over stdio. HAPI-launched agents can use the inherited
 `HAPI_SESSION_ID`. For an MCP client without that environment, set
 `CROSS_ZONE_SESSION_ID` to the full UUID. If both are set, they must match.
-Set `CROSS_ZONE_HUB_URL` to the Hub base URL and provide `HAPI_ACCESS_KEY`
+In HAPI sessions the read tools use the runner’s `HAPI_API_URL` and CLI login
+(`CLI_API_TOKEN` or `cliApiToken` in HAPI settings). For a separate Hub, set `CROSS_ZONE_HUB_URL` to the Hub base URL and provide `HAPI_ACCESS_KEY`
 through the local process environment for the two read tools. The prepare
 tool works with the session UUID alone.
 

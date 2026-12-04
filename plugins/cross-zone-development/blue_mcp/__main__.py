@@ -1,6 +1,8 @@
 """Run the blue-zone tools over MCP stdio."""
 
+import json
 import os
+from pathlib import Path
 import re
 from typing import Any
 import uuid
@@ -37,7 +39,7 @@ def create_server(session_id, client):
 
     def get_page(before_at, before_seq):
         if client is None:
-            raise ValueError("Configure CROSS_ZONE_HUB_URL and HAPI_ACCESS_KEY for Hub queries")
+            raise ValueError("Start in an authenticated HAPI session or configure the explicit Hub credentials")
         if (before_at is None) != (before_seq is None):
             raise ValueError("Provide both before_at and before_seq to read an older page")
         query = {"limit": 100}
@@ -111,6 +113,15 @@ def main():
         raise ValueError("Configured session differs from HAPI_SESSION_ID")
     url = os.environ.get("CROSS_ZONE_HUB_URL")
     key = os.environ.get("HAPI_ACCESS_KEY")
+    if not url and not key and trusted:
+        url = os.environ.get("HAPI_API_URL")
+        key = os.environ.get("CLI_API_TOKEN")
+        if url and not key:
+            home = Path(os.environ.get("HAPI_HOME") or Path.home() / ".hapi")
+            try:
+                key = json.loads((home / "settings.json").read_text())["cliApiToken"]
+            except (FileNotFoundError, KeyError):
+                pass
     client = HapiClient(url, key) if url and key else None
     create_server(session_id, client).run(transport="stdio")
 
