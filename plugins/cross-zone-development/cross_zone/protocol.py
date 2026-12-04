@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import shlex
 import uuid
 
 from . import __version__
@@ -12,6 +13,83 @@ PROTOCOL = "cross-zone/v3"
 MARKER = "CROSS_ZONE\n"
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
+
+
+SEND_PATH = r"[A-Za-z0-9_./-]+"
+SEND_COMMAND = re.compile(rf"""(?:/bin/(?:ba)?sh -l?c )?(?P<quote>["']?)cross-zone-send {SEND_PATH}(?P=quote)""")
+HEREDOC_REQUEST = re.compile(
+    rf"(?:cat[ \t]+>[ \t]*(?P<path>{SEND_PATH})|cross-zone-send -)[ \t]+<<(?P<quote>['\"])(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)"
+)
+
+
+def sender_receipt(event):
+    return "validated " + fingerprint(event)
+
+
+def sender_outputs(command, stdout):
+    if not isinstance(stdout, str):
+        return []
+    if SEND_COMMAND.fullmatch(command):
+        return [stdout] if stdout.startswith(MARKER) else []
+    if command.startswith(("/bin/bash ", "/bin/sh ")):
+        try:
+            args = shlex.split(command)
+        except ValueError:
+            return []
+        if len(args) != 3 or args[1] not in ("-c", "-lc"):
+            return []
+        command = args[2]
+
+    emitted = iter(stdout.removesuffix("\n").split("\n"))
+    pending = {}
+    expected = []
+    lines = iter(command.removesuffix("\n").split("\n"))
+    for line in lines:
+        header = HEREDOC_REQUEST.fullmatch(line)
+        if header:
+            body = []
+            for line in lines:
+                if line == header["tag"]:
+                    break
+                body.append(line)
+            else:
+                return []
+            try:
+                event = json.loads("\n".join(body), object_pairs_hook=_unique_object)
+                if not isinstance(event, dict):
+                    return []
+                output = wire(event)
+            except (ValueError, RecursionError):
+                return []
+            path = header["path"]
+            if path is not None:
+                if path in pending:
+                    return []
+                pending[path] = output
+                continue
+            first = next(emitted, None)
+            try:
+                receipt = sender_receipt(event)
+            except UnicodeError:
+                return []
+            if first == receipt:
+                expected.append(output)
+                continue
+        else:
+            path = line.removeprefix("cross-zone-send ")
+            if path == line or path not in pending:
+                return []
+            output = pending.pop(path)
+            first = next(emitted, None)
+
+        # File inputs and legacy stdin senders emit the complete envelope.
+        if first != MARKER.rstrip() or next(emitted, None) != output[len(MARKER):]:
+            return []
+        expected.append(output)
+
+    if pending or next(emitted, None) is not None:
+        return []
+    return expected
 
 
 class ProtocolError(ValueError):
@@ -26,39 +104,46 @@ def fingerprint(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
-def assistant_text(message):
+def assistant_texts(message):
     """Match HAPI's Codex/Claude envelopes, excluding tools and sidechains."""
     envelope = message.get("content")
     if not isinstance(envelope, dict) or envelope.get("role") != "agent":
-        return None
+        return []
     content = envelope.get("content")
     if not isinstance(content, dict):
-        return None
+        return []
     data = content.get("data")
     if not isinstance(data, dict):
-        return None
+        return []
     if any(data.get(k) for k in ("isSidechain", "parentToolUseId", "parent_tool_use_id")):
-        return None
+        return []
     if data.get("scope_role") not in (None, "main", "root", "parent"):
-        return None
+        return []
     scope = data.get("scope")
     if isinstance(scope, dict) and scope.get("role") not in (None, "main", "root", "parent"):
-        return None
+        return []
+    if content.get("type") == "codex" and data.get("type") == "tool-call-result":
+        result = data.get("output")
+        if (not isinstance(result, dict) or data.get("is_error") is not False
+                or result.get("type") != "exec_command_end" or result.get("status") != "completed"
+                or result.get("exit_code") != 0 or not isinstance(result.get("command"), str)):
+            return []
+        return sender_outputs(result["command"], result.get("stdout"))
     if content.get("type") == "codex" and data.get("type") == "message":
-        return data.get("message") if isinstance(data.get("message"), str) else None
+        return [data["message"]] if isinstance(data.get("message"), str) else []
     if content.get("type") == "output" and data.get("type") == "assistant":
         body = data.get("message", {})
         if not isinstance(body, dict):
-            return None
+            return []
         blocks = body.get("content")
         if isinstance(blocks, str):
-            return blocks
+            return [blocks]
         if isinstance(blocks, list) and all(
             isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
             for b in blocks
         ):
-            return "\n".join(b["text"] for b in blocks)
-    return None
+            return ["\n".join(b["text"] for b in blocks)]
+    return []
 
 
 def _unique_object(pairs):
@@ -71,9 +156,9 @@ def _unique_object(pairs):
 
 
 def read_wire(text):
-    if not text or not text.startswith(MARKER):
+    if not text or not text.startswith((MARKER, "```json\n")):
         return None
-    body = text[len(MARKER):].strip()
+    body = text.removeprefix(MARKER).strip()
     if body.startswith("```json\n") and body.endswith("\n```"):
         body = body[len("```json\n"):-len("\n```")]
     try:
@@ -210,18 +295,25 @@ def parse(text):
 
 
 def wire(event, *, readable=False):
+    if readable and event.get("type") == "RESULT":
+        event = dict(event)
+        defaults = {"checks": [], "error_code": "", "question": "", "detail": "",
+                    "local_modification_tested": False, "local_modification_outcome": "NOT_RUN",
+                    "worktree_modified": False}
+        for key, default in defaults.items():
+            if event.get(key) == default:
+                del event[key]
+        if isinstance(event.get("execution"), dict):
+            event["execution"] = {k: v for k, v in event["execution"].items() if v is not None}
+        return "```json\n" + canonical(event) + "\n```"
     if readable:
         body = json.dumps(event, ensure_ascii=False, sort_keys=True, indent=2)
-        return MARKER + "```json\n" + body + "\n```"
+        prefix = MARKER if event["type"] in {"TASK", "EXEC", "ANSWER", "CANCEL"} else ""
+        return prefix + "```json\n" + body + "\n```"
     return MARKER + canonical(event)
 
 
-def open_event(session_url):
-    """Green-originated OPEN envelope announcing a ready connection.
-
-    Not a control command: it carries no task binding and blue never echoes it.
-    session_url is the relative `sessions/<UUID>` reference constructed from the
-    command-line session UUID or URL. It is never read from configuration.
-    """
+def open_event():
+    """Announce readiness in the HAPI conversation selected by the operator."""
     return {"protocol": PROTOCOL, "type": "OPEN", "event_id": "green-open-" + uuid.uuid4().hex,
-            "capabilities": CAPABILITIES, "version": __version__, "session_url": session_url}
+            "capabilities": [*CAPABILITIES, "send.codex-command.v1"], "version": __version__}

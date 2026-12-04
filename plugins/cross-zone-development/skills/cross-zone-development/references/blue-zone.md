@@ -21,9 +21,9 @@ history and recovery state when the operator upgrades.
 
 ## Receive green OPEN
 
-When a user message contains OPEN, validate its exact schema, Bridge version, and session
-reference under protocol.md. Confirm that `session_url` identifies this current,
-authorized HAPI conversation. OPEN means the bridge has preflighted its own local
+Validate the incoming OPEN schema and Bridge version in the current conversation.
+The receiving conversation supplies the binding. Do not call inspect_peer for OPEN,
+including when an older Bridge includes a session_url. OPEN means the bridge has preflighted its own local
 workspace; blue neither requests nor names a repository, path, or tool policy.
 
 If accepted, treat OPEN as a fresh connection. When a clear, authorized unfinished
@@ -46,7 +46,27 @@ than assuming task IDs isolate resources. Follow the protocol's scheduling rules
 
 All v3 messages omit `target`; the current HAPI session supplies the binding.
 Check the green OPEN Bridge version, then dispatch existing authorized work if ready; otherwise wait.
-Send TASK/EXEC/ANSWER/CANCEL with `CROSS_ZONE` outside an indented `json` code block.
+When green OPEN advertises `send.codex-command.v1` in a Codex session, write the
+authorized TASK/EXEC/ANSWER/CANCEL JSON object to a blue-local file with a simple
+path (letters, digits, underscore, dot, slash or hyphen). Run exactly
+`cross-zone-send /absolute/path/request.json` as its own shell command. With Bridge 0.9.3 or later, the same shell call may instead
+write the JSON with `cat > /absolute/path/request.json <<'EOF'`, close it with
+`EOF` on its own line, then run the sender on the next line with the same path. The
+successful command output carries the request in the current session. Keep it in
+the command interaction; do not paste the envelope into chat or send it twice.
+With Bridge and sender 0.9.7 or later, prefer stdin to avoid duplicating the request in stdout.
+The sender prints one `validated <sha256>` receipt per request. This confirms local validation;
+green execution is confirmed by RESULT. When using a 0.9.7+ sender with an older Bridge,
+use the file-path form above. Versions 0.9.4–0.9.6 of both components also support stdin
+with full stdout envelopes. Pass JSON directly using
+`cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line.
+For multiple requests in one shell call, repeat that block or write a separate
+file for each request and send each file once. Keep the entire stdout intact.
+Use the same task/iteration/event IDs to check an ambiguous delivery. Green replies
+through the existing user-message channel.
+
+If command sending was requested and the capability is missing, ask green to upgrade
+and reopen the session. For the existing chat transport, send TASK/EXEC/ANSWER/CANCEL with `CROSS_ZONE` outside an indented `json` code block.
 
 When dispatching green dependency/model downloads, apply the authorized
 [internal-proxy download policy](internal-network.md) in the exact EXEC command.

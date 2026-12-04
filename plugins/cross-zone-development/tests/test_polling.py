@@ -148,7 +148,7 @@ class BridgeLoopTests(unittest.TestCase):
                 self.assertEqual(resumed["afterSeq"], 2)
                 opens = [event for _, event in client.sent if event["type"] == "OPEN"]
                 self.assertEqual(len(opens), 1)
-                self.assertEqual(opens[0]["session_url"], "sessions/" + cfg["session_id"])
+                self.assertNotIn("session_url", opens[0])
 
     def test_worker_wakes_preserve_rest_fallback_cadence(self):
         self.assertEqual(self.run_loop(False), 3)  # t=0,5,10

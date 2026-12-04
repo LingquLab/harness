@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Publish one script to its CrossZoneScript session branch and print its commit."""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+REPO = "https://github.com/LingquLab/CrossZoneScript.git"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("session", help="UUID from the green OPEN")
+    parser.add_argument("entry", help="repository-relative script path")
+    parser.add_argument("--file", type=Path, help="read source from this file instead of stdin")
+    parser.add_argument("--message", help="Git commit message")
+    parser.add_argument("--test", action="store_true", help="also execute the Python script locally before committing")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}", args.session):
+        parser.error("expected a session UUID")
+    parts = args.entry.split("/")
+    if (any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", part) for part in parts)
+            or Path(args.entry).suffix not in {".py", ".sh", ".ps1"}):
+        parser.error("expected a relative .py, .sh or .ps1 script path")
+    if args.test and not args.entry.endswith(".py"):
+        parser.error("--test requires a Python script")
+    source = args.file.read_bytes() if args.file else sys.stdin.buffer.read()
+    if not source:
+        parser.error("script source is empty")
+    with tempfile.TemporaryDirectory(prefix="cross-zone-publish-") as tmp:
+        def git(*argv):
+            return subprocess.check_output(["git", "-C", tmp, *argv], text=True).strip()
+
+        git("clone", "--quiet", REPO, ".")
+        remote = "refs/remotes/origin/" + args.session
+        branch = git("for-each-ref", "--format=%(refname)", remote)
+        git("switch", "--quiet", "--detach", remote if branch == remote else "HEAD")
+        git("config", "--local", "user.name", "Codex")
+        git("config", "--local", "user.email", "codex@openai.com")
+        path = Path(tmp) / args.entry
+        if any(p.is_symlink() for p in (path, *path.parents) if p.is_relative_to(tmp)):
+            parser.error("entry crosses a symbolic link")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(source)
+        if path.suffix == ".py":
+            compile(source, args.entry, "exec")
+        elif path.suffix == ".sh":
+            subprocess.run(["bash", "-n", path], check=True)
+        if args.test:
+            subprocess.run([sys.executable, path], cwd=tmp, stdout=sys.stderr, check=True)
+        git("add", "--", args.entry)
+        if git("diff", "--cached", "--name-only"):
+            git("commit", "--quiet", "-m", args.message or f"Update {args.entry}")
+        git("push", "--quiet", "origin", "HEAD:refs/heads/" + args.session)
+        print(git("rev-parse", "HEAD"))
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, subprocess.CalledProcessError, SyntaxError) as exc:
+        sys.exit(str(exc))

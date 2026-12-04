@@ -161,7 +161,7 @@ def main():
                 # Green initiates cross-zone work with the session the operator
                 # selected on the command line. Start idle at the current message head.
                 bridge.prepare_open()
-                event = open_event("sessions/" + config["session_id"])
+                event = open_event()
                 client.send(config["session_id"], _wire(event, readable=True), event["event_id"])
                 print("OPEN notice sent; waiting for instructions.", flush=True)
                 try:
