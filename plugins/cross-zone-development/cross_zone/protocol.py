@@ -22,11 +22,15 @@ HEREDOC_REQUEST = re.compile(
 )
 
 
+def sender_receipt(event):
+    return "validated " + fingerprint(event)
+
+
 def sender_outputs(command, stdout):
-    if not isinstance(stdout, str) or not stdout.startswith(MARKER):
+    if not isinstance(stdout, str):
         return []
     if SEND_COMMAND.fullmatch(command):
-        return [stdout]
+        return [stdout] if stdout.startswith(MARKER) else []
     if command.startswith(("/bin/bash ", "/bin/sh ")):
         try:
             args = shlex.split(command)
@@ -36,6 +40,7 @@ def sender_outputs(command, stdout):
             return []
         command = args[2]
 
+    emitted = iter(stdout.removesuffix("\n").split("\n"))
     pending = {}
     expected = []
     lines = iter(command.removesuffix("\n").split("\n"))
@@ -57,20 +62,32 @@ def sender_outputs(command, stdout):
             except (ValueError, RecursionError):
                 return []
             path = header["path"]
-            if path is None:
-                expected.append(output)
-            elif path in pending:
-                return []
-            else:
+            if path is not None:
+                if path in pending:
+                    return []
                 pending[path] = output
+                continue
+            first = next(emitted, None)
+            try:
+                receipt = sender_receipt(event)
+            except UnicodeError:
+                return []
+            if first == receipt:
+                expected.append(output)
+                continue
         else:
             path = line.removeprefix("cross-zone-send ")
             if path == line or path not in pending:
                 return []
-            expected.append(pending.pop(path))
+            output = pending.pop(path)
+            first = next(emitted, None)
 
-    # Verify every emitted envelope before delivering any part of the batch.
-    if pending or not expected or stdout.removesuffix("\n") != "\n".join(expected):
+        # File inputs and legacy stdin senders emit the complete envelope.
+        if first != MARKER.rstrip() or next(emitted, None) != output[len(MARKER):]:
+            return []
+        expected.append(output)
+
+    if pending or next(emitted, None) is not None:
         return []
     return expected
 

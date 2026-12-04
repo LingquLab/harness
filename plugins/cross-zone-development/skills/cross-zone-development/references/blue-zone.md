@@ -54,7 +54,11 @@ write the JSON with `cat > /absolute/path/request.json <<'EOF'`, close it with
 `EOF` on its own line, then run the sender on the next line with the same path. The
 successful command output carries the request in the current session. Keep it in
 the command interaction; do not paste the envelope into chat or send it twice.
-With Bridge and sender 0.9.4 or later, pass JSON directly using
+With Bridge and sender 0.9.7 or later, prefer stdin to avoid duplicating the request in stdout.
+The sender prints one `validated <sha256>` receipt per request. This confirms local validation;
+green execution is confirmed by RESULT. When using a 0.9.7+ sender with an older Bridge,
+use the file-path form above. Versions 0.9.4–0.9.6 of both components also support stdin
+with full stdout envelopes. Pass JSON directly using
 `cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line.
 For multiple requests in one shell call, repeat that block or write a separate
 file for each request and send each file once. Keep the entire stdout intact.

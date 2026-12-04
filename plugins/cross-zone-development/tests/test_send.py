@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from cross_zone.protocol import assistant_texts, parse
+from cross_zone.protocol import assistant_texts, parse, wire
 from cross_zone.send import main
 from test_bridge import general_task
 
@@ -59,9 +59,16 @@ class CommandSendTests(unittest.TestCase):
             writes.append(f"cat > /tmp/request-{i}.json {heredoc}")
             sends.append(f"cross-zone-send /tmp/request-{i}.json")
             direct.append(f"cross-zone-send - {heredoc}")
-        for script in ("\n".join(writes + sends), "\n".join(direct)):
+        envelopes = [wire(event) + "\n" for event in events]
+        for receipt in outputs:
+            self.assertRegex(receipt, r"^validated [0-9a-f]{64}\n$")
+        for script, records in (("\n".join(writes + sends), envelopes),
+                                ("\n".join(direct), envelopes),
+                                ("\n".join(direct), outputs),
+                                ("\n".join([direct[0], writes[1], sends[1], direct[2]]),
+                                 [outputs[0], envelopes[1], outputs[2]])):
             command = '/bin/bash -lc "' + script.replace('"', '\\"') + '"'
-            stdout = "".join(outputs)
+            stdout = "".join(records)
             self.assertEqual([parse(text) for text in sender_outputs(command, stdout)], events)
-            for broken in (stdout[:-10], "".join(reversed(outputs)), stdout + outputs[0]):
+            for broken in (stdout[:-10], "".join(reversed(records)), stdout + records[0]):
                 self.assertEqual(sender_outputs(command, broken), [])
