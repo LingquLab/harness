@@ -60,10 +60,15 @@ Inspect the version metadata shipped with the selected toolkit or source checkou
 
 ## Search Online
 
-From the skill directory, query and fetch official Huawei documentation with:
+For API names or page-title terms, query the static development documentation first:
 
 ```bash
-python3 '<skill-dir>/scripts/search_ascend_docs.py' 'APIName' --fetch --max-results 5
+python3 '<skill-dir>/scripts/search_asc_gitcode.py' 'APIName' --fetch --max-results 5
+```
+
+The script discovers the current page index and preserves architecture variants. It searches titles and API filenames, not full text. Record the returned build commit/version; master pages require verification against the target release. For release-specific or English documentation and conceptual queries without a title match, use the community client:
+
+```bash
 python3 '<skill-dir>/scripts/search_ascend_docs.py' 'APIName' --fetch --version 8.3.RC1
 ```
 

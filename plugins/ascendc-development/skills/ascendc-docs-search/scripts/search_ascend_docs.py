@@ -398,22 +398,33 @@ def search_documents(
             if version and not _version_matches(version, item_version):
                 continue
             result_url = _official_url(str(item["docUrl"]))
-            if result_url in seen_urls:
-                continue
-            seen_urls.add(result_url)
-            results.append(
-                {
-                    "title": _plain_text(str(item.get("docTitle") or "")),
-                    "summary": _plain_text(str(item.get("docContent") or "")),
-                    "url": result_url,
-                    "version": item_version,
-                    "publish_time": str(item.get("publishTime") or ""),
-                    "content_trust": CONTENT_TRUST,
-                    "content_notice": CONTENT_NOTICE,
-                }
-            )
-            if len(results) >= max_results:
-                return results
+            # Navigation summaries contain links to the architecture-specific API pages.
+            summary = str(item.get("docContent") or "")
+            candidates = []
+            for link in re.findall(r"\]\(([^)]+)\)", summary):
+                child = _official_url(urljoin(result_url, link))
+                if (child.startswith(result_url.rsplit("/", 1)[0] + "/")
+                        and child != result_url
+                        and keyword.casefold() in urlsplit(child).path.rsplit("/", 1)[-1].casefold()):
+                    candidates.append(child)
+            for candidate in candidates or [result_url]:
+                if candidate in seen_urls:
+                    continue
+                seen_urls.add(candidate)
+                results.append(
+                    {
+                        "title": _plain_text(str(item.get("docTitle") or "")),
+                        "summary": _plain_text(summary),
+                        "url": candidate,
+                        "version": item_version,
+                        "publish_time": str(item.get("publishTime") or ""),
+                        "content_trust": CONTENT_TRUST,
+                        "content_notice": CONTENT_NOTICE,
+                        **({"navigation_url": result_url} if candidates else {}),
+                    }
+                )
+                if len(results) >= max_results:
+                    return results
         if len(records) < SEARCH_PAGE_SIZE:
             break
     return results
@@ -457,13 +468,15 @@ def _excerpts(content: str, keyword: str, *, radius: int = 600, limit: int = 3) 
 
 
 def fetch_document(
-    result: dict[str, Any], keyword: str, *, timeout: float, full_content: bool
+    result: dict[str, Any], keyword: str, *, timeout: float, full_content: bool, get=None
 ) -> dict[str, Any]:
-    body, charset, final_url = _get(result["url"], timeout)
+    body, charset, final_url = (get or _get)(result["url"], timeout)
     try:
         html = body.decode(charset)
     except (UnicodeDecodeError, LookupError):
         html = body.decode("utf-8", errors="replace")
+    if 'content="HuaweiCloudWAF"' in html or "Please Enable JavaScript and Cookie." in html:
+        raise DocsSearchError("documentation returned a WAF JavaScript/Cookie challenge; use a browser or local version-matched documentation")
     parser = DocumentParser()
     parser.feed(html)
     parser.close()
