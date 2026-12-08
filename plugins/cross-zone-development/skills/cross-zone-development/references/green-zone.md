@@ -13,7 +13,7 @@ Run one worker per session to serve multiple sessions concurrently.
 After preflight passes, it binds before sending OPEN, then waits for subsequent
 EXEC, TASK, ANSWER and CANCEL messages. OPEN alone does not initiate a check.
 
-OPEN contains only protocol, type, event ID, Bridge version, capabilities, and relative session reference. Never
+OPEN contains only protocol, type, event ID, Bridge version, and capabilities. Never
 place credentials, a host, query parameters, repository/profile aliases, or task
 authority in it. Blue never needs to know where green stores the candidate or
 which tools are available. Each open invocation creates a new event ID. If its send outcome is ambiguous,

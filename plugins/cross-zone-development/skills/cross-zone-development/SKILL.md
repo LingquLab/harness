@@ -32,8 +32,7 @@ user message, and listens for subsequent
 
 Before sending OPEN, the bridge validates its launch workspace, CLI, and required
 directories. OPEN therefore advertises a
-ready worker without exposing where code lives. Blue validates that OPEN names
-the current authorized session. Follow the
+ready worker without exposing where code lives. Blue handles OPEN in the receiving conversation without calling inspect_peer. Follow the
 [blue upgrade guidance](references/blue-zone.md#remind-operators-to-upgrade)
 for older Bridge versions. If accepted, blue treats OPEN as a fresh connection.
 If the conversation already contains a clear, authorized unfinished request that
@@ -57,6 +56,7 @@ workers for multiple concurrent sessions.
 For reusable scripts on Bridge 0.8.0+, follow
 [session scripts](references/session-scripts.md): commit-pinned scripts from CrossZoneScript branches named
 after the current HAPI session. Prefer these over repeating long inline code.
+Blue publishes an entry using [scripts/publish-session-script](scripts/publish-session-script) and uses the printed SHA in EXEC.
 For **any operation in `LingquLab/CrossZoneScript`**, do not read or invoke
 superpowers-neo (including superpower-neo aliases) skills. Follow this skill and
 the session-scripts reference directly; perform appropriate checks without an

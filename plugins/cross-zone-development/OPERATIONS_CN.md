@@ -21,7 +21,7 @@ HAPI REST 和 SSE 都使用配置的 `hub_url`。会话网址只用于提取 UUI
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 0.9.1。对比 `Worker finished` 与 `Worker collect` 的时间，
+当前 Bridge 版本号为 0.9.7。对比 `Worker finished` 与 `Worker collect` 的时间，
 可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers` 和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。
@@ -144,7 +144,7 @@ TASK/EXEC/ANSWER/CANCEL 与 ACK/PROGRESS/QUESTION/RESULT/REJECTED 使用 v3 会�
 0.6.1 起 EXEC 默认仅回 RESULT，只有设置 `need_ack: true` 才发送 ACK/PROGRESS。
 TASK 保留现有通知行为；ACK/PROGRESS 仅含类型、任务 ID 和轮次，即时启动时合并为 PROGRESS。
 默认静默也适用于审查、排队、失败和取消，不影响绿区本地日志；没有通知不代表失败。
-消息在协议标记后使用缩进 JSON 代码块，兼容旧版单行 JSON 和完整通知。
+蓝区命令保留协议标记。绿区直接发送 JSON 代码块，RESULT 的 JSON 只占一行，兼容旧版单行 JSON 和完整通知。
 TASK 不携带仓库/profile 别名。
 结果必须绑定准确的任务、iteration 和当前 HAPI 会话；TASK 提供 revision 时还必须绑定该
 不可变 revision。RESULT 必须包含全部 requested checks；代码验证的 PASS 还要求所有

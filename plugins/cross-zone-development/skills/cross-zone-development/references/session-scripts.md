@@ -16,6 +16,23 @@ superpowers-neo/superpower-neo skills. Use this workflow directly. Still run
 appropriate syntax/content checks before delivery; do not add a separate skill
 reading or approval sequence for these repository operations.
 
+From the installed skill directory, publish one entry and capture its pinned SHA:
+
+```bash
+scripts/publish-session-script "$session_id" bridge_time.py --test <<'PYTHON'
+from datetime import datetime
+print(datetime.now().astimezone().isoformat(timespec="seconds"))
+PYTHON
+```
+
+Use `--file path/to/source.py` for an existing file. The helper clones the fixed
+repository, starts from the current session tip if present, sets the local Git
+identity, checks Python or Bash syntax, commits changes and pushes normally.
+`--test` also executes a Python script on blue and writes its output to stderr.
+Use it only for scripts intended to run locally. Stdout contains the pushed SHA
+for the subsequent EXEC. If another publisher advances the branch, rerun the
+helper after reviewing the concurrent change.
+
 Before the first commit in every clone or temporary repository, configure the
 Codex automation identity locally, without waiting for a missing-author error:
 

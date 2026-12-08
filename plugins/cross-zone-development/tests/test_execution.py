@@ -605,7 +605,10 @@ class ExecutionBridgeTests(unittest.TestCase):
             self.assertEqual(result["status"], status)
             self.assertNotIn(self.client.access_key, json.dumps(result))
             if status == "PASS":
-                self.assertEqual(result["checks"], [])
+                self.assertNotIn("checks", result)
+                for key in ("error_code", "question", "local_modification_tested",
+                            "local_modification_outcome", "worktree_modified"):
+                    self.assertNotIn(key, result)
                 self.assertIn("done", result["summary"])
             else:
                 self.assertNotIn("summary", result)

@@ -20,7 +20,7 @@ from cross_zone.config import load_config
 from cross_zone.controller import Bridge, CursorReset
 from cross_zone.egress import failure_detail, review
 from cross_zone.hapi import HapiClient, HapiError
-from cross_zone.protocol import MARKER, ProtocolError, assistant_text, open_event, parse, read_wire, wire
+from cross_zone.protocol import MARKER, ProtocolError, assistant_texts, open_event, parse, read_wire, wire
 
 
 def task(**changes):
@@ -112,12 +112,12 @@ def config(directory):
 
 class OpenTests(unittest.TestCase):
     def test_open_event_is_green_only(self):
-        event = open_event("sessions/19146292-52a4-4094-9cd5-6086b0c3ec05")
+        event = open_event()
         self.assertEqual(event["protocol"], "cross-zone/v3")
         self.assertEqual(event["type"], "OPEN")
-        self.assertEqual(event["version"], "0.9.1")
+        self.assertEqual(event["version"], "0.9.7")
         self.assertNotIn("target", event)
-        self.assertIn(event["session_url"], event["session_url"])
+        self.assertNotIn("session_url", event)
         self.assertIn("green-open-", event["event_id"])
         # Blue cannot inject an OPEN envelope; it must be green-originated.
         with self.assertRaises(ProtocolError):
@@ -303,9 +303,10 @@ class CliErrorTests(unittest.TestCase):
                 client.assert_called_once_with(value["hub_url"], "test-local-key")
                 target, payload, event_id = client.return_value.send.call_args.args
                 self.assertEqual(target, session_id)
+                self.assertTrue(payload.startswith("```json\n"))
                 event = read_wire(payload)
                 self.assertEqual(event["event_id"], event_id)
-                self.assertEqual(event["session_url"], f"sessions/{session_id}")
+                self.assertNotIn("session_url", event)
                 self.assertEqual(Path(value["state_dir"]).name, session_id)
 
     def test_config_caps_questions_at_three(self):
@@ -334,6 +335,7 @@ class ProtocolTests(unittest.TestCase):
         readable = wire(event, readable=True)
         self.assertTrue(readable.startswith(MARKER + "```json\n{\n"))
         self.assertIn('\n  "type": "TASK"', readable)
+        self.assertIsNone(parse(readable.removeprefix(MARKER)))
         self.assertEqual(parse(readable), event)
         self.assertEqual(parse(wire(event)), event)
 
@@ -345,7 +347,7 @@ class ProtocolTests(unittest.TestCase):
 
     def test_roundtrip_codex_and_claude(self):
         for flavor in ("codex", "output"):
-            self.assertEqual(parse(assistant_text(message(task(), 1, flavor))), task())
+            self.assertEqual(parse(assistant_texts(message(task(), 1, flavor))[0]), task())
 
     def test_null_payload_remains_an_invalid_protocol(self):
         with self.assertRaisesRegex(ProtocolError, "invalid_protocol"):
@@ -377,13 +379,13 @@ class ProtocolTests(unittest.TestCase):
     def test_ignore_user_tool_child_partial_and_examples(self):
         row = message(task(), 1)
         row["content"]["role"] = "user"
-        self.assertIsNone(assistant_text(row))
+        self.assertEqual(assistant_texts(row), [])
         row = message(task(), 1)
         row["content"]["content"]["data"]["type"] = "tool-call"
-        self.assertIsNone(assistant_text(row))
+        self.assertEqual(assistant_texts(row), [])
         row = message(task(), 1)
         row["content"]["content"]["data"]["scope_role"] = "child"
-        self.assertIsNone(assistant_text(row))
+        self.assertEqual(assistant_texts(row), [])
         self.assertIsNone(parse("Example:\n" + wire(task())))
         self.assertIsNone(parse("```json\n" + wire(task()) + "\n```"))
         with self.assertRaisesRegex(ProtocolError, "invalid_fields"):
@@ -652,14 +654,17 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(sum(e["type"] == "RESULT" for e in events), 1)
         self.assertTrue(any(e["type"] == "REJECTED" for e in events))
 
-    def test_new_outbox_messages_are_indented_json_code_blocks(self):
+    def test_outbox_uses_one_json_line_for_results(self):
         self.bridge.bind()
         self.ingest(task())
         self.settle()
         rows = self.bridge.store.db.execute("SELECT text FROM outbox ORDER BY rowid").fetchall()
         self.assertEqual(len(rows), 2)
         for row in rows:
-            self.assertTrue(row["text"].startswith(MARKER + "```json\n{\n"))
+            if read_wire(row["text"])["type"] == "RESULT":
+                self.assertEqual(len(row["text"].splitlines()), 3)
+            else:
+                self.assertTrue(row["text"].startswith("```json\n{\n"))
             self.assertTrue(row["text"].endswith("\n```"))
 
     def test_result_validation_failures_report_fields_and_limits(self):
@@ -843,7 +848,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.row()["state"], "PASS")
         result = next(event for _, event in self.client.sent if event["type"] == "RESULT")
         self.assertEqual(result["status"], "PASS")
-        self.assertEqual(result["question"], "")
+        self.assertNotIn("question", result)
 
     def test_duplicate_session_commands_keep_dedup_identity(self):
         self.bridge.bind()

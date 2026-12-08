@@ -15,10 +15,9 @@ its launch workspace and CLI.
 
 - Select the blue role from the valid OPEN without asking for zone confirmation.
 - Read OPEN as a green-originated, session-level notification rather than TASK.
-- Validate its exact fields, Bridge version, and session reference without requiring
+- Validate its exact fields, Bridge version without requiring
   task ID, iteration, or revision.
-- Confirm `session_url` identifies this current authorized conversation and
-  contains no host, credential, query, fragment, traversal, or encoded path.
+- Use the receiving conversation as the binding without a peer lookup.
 - Treat OPEN as a ready-worker signal without asking where green stores code or
   which profile it selected.
 - Treat acceptance as a fresh connection, optionally reply ready in ordinary

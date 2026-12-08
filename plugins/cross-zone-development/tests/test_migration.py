@@ -47,6 +47,23 @@ class V2MigrationTests(unittest.TestCase):
         receipt.write_text('{"status":"EXITED","exit_code":0}', encoding='utf-8')
         return receipt
 
+    def test_pending_legacy_open_is_sent_without_marker_or_url(self):
+        store = Store(self.path, self.binding)
+        legacy = {"protocol": "cross-zone/v3", "type": "OPEN", "version": "0.9.5",
+                  "event_id": "green-open-ab", "session_url": "sessions/old"}
+        with store.db:
+            store.db.execute("INSERT INTO outbox(id,text,created) VALUES (?,?,?)",
+                             (legacy["event_id"], "CROSS_ZONE\n" + canonical(legacy), time.time()))
+        store.close()
+        store = Store(self.path, self.binding)
+        try:
+            row = store.db.execute("SELECT id,text FROM outbox").fetchone()
+            self.assertEqual(row["id"], legacy["event_id"])
+            self.assertTrue(row["text"].startswith("```json\n"))
+            self.assertNotIn("session_url", read_wire(row["text"]))
+        finally:
+            store.close()
+
     def test_upgrade_keeps_facts_and_blocks_legacy_execution(self):
         receipt = self.legacy()
         before = receipt.read_bytes()

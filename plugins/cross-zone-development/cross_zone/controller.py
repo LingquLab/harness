@@ -12,7 +12,7 @@ from .egress import failure_detail, review
 from .execution import DirectExecutor
 from .reviewer import OpenAIReviewer
 from .hapi import HapiError
-from .protocol import ProtocolError, assistant_text, canonical, fingerprint, format_rejection, open_event, parse, wire
+from .protocol import ProtocolError, assistant_texts, canonical, fingerprint, format_rejection, open_event, parse, wire
 from .scheduling import SessionSync
 from .store import Store
 
@@ -85,7 +85,7 @@ class Bridge:
         with self.store.db:
             self._save_binding(cursor)
             if announce:
-                event = open_event("sessions/" + self.config["session_id"])
+                event = open_event()
                 self.store.db.execute("INSERT INTO outbox(id,text,created) VALUES (?,?,?)",
                                       (event["event_id"], wire(event, readable=True), time.time()))
         LOG.warning("Reopened listener at the current message head; accepted tasks and pending results retained. "
@@ -204,16 +204,16 @@ class Bridge:
                     raise CursorReset("Hub pagination made no progress")
             with self.store.db:
                 for message in messages:
-                    try:
-                        text = assistant_text(message)
-                        event = parse(text)
-                        if event:
-                            self._accept(event)
-                    except ProtocolError as exc:
-                        rejection = format_rejection(text, exc, self.config["session_id"])
-                        self.store.db.execute("INSERT OR IGNORE INTO outbox(id,text,created) VALUES (?,?,?)",
-                                              (rejection["event_id"], wire(rejection, readable=True), time.time()))
-                        LOG.warning("Malformed cross-zone envelope rejected: %s", exc)
+                    for text in assistant_texts(message):
+                        try:
+                            event = parse(text)
+                            if event:
+                                self._accept(event)
+                        except ProtocolError as exc:
+                            rejection = format_rejection(text, exc, self.config["session_id"])
+                            self.store.db.execute("INSERT OR IGNORE INTO outbox(id,text,created) VALUES (?,?,?)",
+                                                  (rejection["event_id"], wire(rejection, readable=True), time.time()))
+                            LOG.warning("Malformed cross-zone envelope rejected: %s", exc)
                 self.store.set_meta("cursor", next_cursor)
             if not has_more or cursor["seq"] is None:
                 return

@@ -18,6 +18,15 @@ Bridge 从会话网址提取 UUID，并连接配置中的 `hub_url`。蓝区收�
 
 安装与日常使用见[中文用户指南](USER_GUIDE_CN.md)。配置、超时、日志、升级与恢复见[操作参考](OPERATIONS_CN.md)，消息格式见[协议参考](skills/cross-zone-development/references/protocol.md)。
 
+## 蓝区通过命令发送
+
+绿区升级到 0.9.7 并在原会话重新 open 后，会公布 `send.codex-command.v1`。
+蓝区在 Python 环境中运行 `python -m pip install ./plugins/cross-zone-development`，
+确保 `cross-zone-send` 在 PATH 中。Codex 将请求 JSON 写入文件，再单独执行
+`cross-zone-send /tmp/request.json`。也可以在同一次命令调用中先用 `cat > /tmp/request.json <<'EOF'` 写入 JSON，
+单独一行写 `EOF`，下一行执行相同路径的发送命令。0.9.4 也支持用 `cross-zone-send - <<'EOF'` 直接传入 JSON，
+每个请求使用独立的 heredoc。两端均为 0.9.7 时，标准输入模式只打印一行 `validated <SHA-256>`。绿区从命令读取请求并核对摘要；文件路径模式继续输出完整请求。同一次调用可以连续发送多个请求。请求保存在命令交互中，结果继续由绿区发回原会话。
+
 ## 依赖与影响
 
 Bridge 访问配置的 HAPI Hub，启用输出审查时还会访问配置的推理接口。命令在授权的绿区工作目录执行，可访问任务指定的服务。本地配置、执行记录和日志留在绿区。候选验证可创建隔离 checkout，其他文件影响取决于下发命令。中断后不会自动重跑命令，影响未知时需先做恢复检查。

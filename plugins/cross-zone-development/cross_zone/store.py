@@ -52,7 +52,7 @@ class Store:
                     raise ValueError("Unsupported state protocol; retain this database and use a compatible Bridge")
                 self.set_meta("binding", fingerprint(binding))
                 self._upgrade_v2()
-                self._drop_silent_exec_notifications()
+                self._upgrade_pending_notifications()
                 self.set_meta("protocol", PROTOCOL)
         except Exception:
             self.db.close()
@@ -92,11 +92,15 @@ class Store:
                 detail = "Saved v2 execution or continuation will not be replayed; inspect its receipts and effects."
             self.terminal(task, status, reason, detail)
 
-    def _drop_silent_exec_notifications(self):
+    def _upgrade_pending_notifications(self):
         # Apply the quiet default to an older Bridge's unsent notices too.
         # Keep results and accepted request/dedup identities unchanged.
         for row in self.db.execute("SELECT id,text FROM outbox WHERE sent=0").fetchall():
             event = read_wire(row["text"])
+            if row["text"].startswith("CROSS_ZONE\n"):
+                if event["type"] == "OPEN":
+                    event.pop("session_url", None)
+                self.db.execute("UPDATE outbox SET text=? WHERE id=?", (wire(event, readable=True), row["id"]))
             if event["type"] not in {"ACK", "PROGRESS"}:
                 continue
             task = self.get_task(event["task_id"], event["iteration"])

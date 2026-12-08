@@ -11,7 +11,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLUGIN = ROOT / "plugins" / "cross-zone-development"
 SKILL = PLUGIN / "skills" / "cross-zone-development"
 sys.path.insert(0, str(PLUGIN))
-from cross_zone.protocol import ProtocolError, parse, wire
+from cross_zone.protocol import ProtocolError, open_event, parse, wire
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z")
 OPEN_ID = re.compile(r"green-open-[0-9a-f]+\Z")
 SESSION_URL = re.compile(r"sessions/[A-Za-z0-9][A-Za-z0-9-]{0,127}\Z")
@@ -20,8 +20,8 @@ SESSION_URL = re.compile(r"sessions/[A-Za-z0-9][A-Za-z0-9-]{0,127}\Z")
 def validate_open(event: object) -> dict[str, object]:
     if not isinstance(event, dict):
         raise ValueError("OPEN must be an object")
-    required = {"protocol", "type", "event_id", "version", "session_url"}
-    if set(event) != required:
+    required = {"protocol", "type", "event_id", "version"}
+    if not required <= set(event) <= required | {"capabilities", "session_url"}:
         raise ValueError("OPEN fields do not match")
     if event["protocol"] != "cross-zone/v3" or event["type"] != "OPEN":
         raise ValueError("not an OPEN event")
@@ -29,7 +29,7 @@ def validate_open(event: object) -> dict[str, object]:
         raise ValueError("invalid event ID")
     if not isinstance(event["version"], str) or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", event["version"]):
         raise ValueError("invalid Bridge version")
-    if not isinstance(event["session_url"], str) or not SESSION_URL.fullmatch(event["session_url"]):
+    if "session_url" in event and (not isinstance(event["session_url"], str) or not SESSION_URL.fullmatch(event["session_url"])):
         raise ValueError("invalid session URL")
     return event
 
@@ -43,6 +43,7 @@ class HapiContractTest(unittest.TestCase):
             "version": "0.6.0",
             "session_url": "sessions/01234567-89ab-cdef-0123-456789abcdef",
         })
+        self.assertNotIn("session_url", validate_open(open_event()))
         self.assertNotIn("task_id", event)
         self.assertNotIn("iteration", event)
         self.assertNotIn("revision", event)
@@ -126,7 +127,7 @@ class HapiContractTest(unittest.TestCase):
     def test_release_metadata_is_consistent(self) -> None:
         import tomllib
         version = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]["version"]
-        self.assertEqual(version, "0.9.1")
+        self.assertEqual(version, "0.9.7")
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["version"], version)
         self.assertIn(f'__version__ = "{version}"', (PLUGIN / "cross_zone/__init__.py").read_text())
