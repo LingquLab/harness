@@ -61,7 +61,8 @@ use the file-path form above. Versions 0.9.4–0.9.6 of both components also sup
 with full stdout envelopes. Pass JSON directly using
 `cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line.
 Windows Git Bash 的盘符路径、CRLF 输出、PowerShell 单引号包装和 Codex
-`CommandExecution` 完成事件需要绿区 Bridge 0.9.8 或更新版本。
+`CommandExecution` 完成事件需要绿区 Bridge 0.9.9 或更新版本。
+此版本同时识别 HAPI 将 Windows argv 序列化成完整 PowerShell 命令字符串的形式。
 例如 `& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send C:/Code/request.json'`。
 不要用输入重定向 `cross-zone-send - < request.json` 代替 heredoc；摘要回执需要
 命令中可核对的请求正文。升级后只恢复已确认未执行或可安全重复的请求。

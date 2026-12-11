@@ -503,6 +503,22 @@ class ExecutionBridgeTests(unittest.TestCase):
         self.assertEqual(sum(e['type'] == 'RESULT' for _, e in self.client.sent), 1)
         self.assertEqual(self.reviewer.calls, [])
 
+    def test_hapi_windows_command_string_executes_ping_and_returns_pong(self):
+        event = compact_exec(execution={'interpreter': 'python', 'script': "print('pong')"})
+        script = "& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send /c/Code/ping.json'"
+        command = json.dumps(r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe') + ' -Command ' + json.dumps(script)
+        row = fixtures.message(event, 1)
+        row['content']['content']['data'] = {'type': 'tool-call-result', 'is_error': False,
+            'output': {'type': 'exec_command_end', 'status': 'completed', 'exit_code': 0,
+                       'command': command, 'stdout': (wire(event) + '\n').replace('\n', '\r\n')}}
+        self.client.rows.append(row)
+        self.bridge.catch_up()
+        result = self.finish()
+        self.assertEqual(result['status'], 'PASS')
+        self.assertIn('pong', result['summary'])
+        self.assertEqual(result['execution'], {'status': 'EXITED', 'exit_code': 0})
+        self.assertEqual(self.reviewer.calls, [])
+
     def test_failed_direct_exec_returns_redacted_stderr_and_traceback(self):
         script = (
             "import sys\n"

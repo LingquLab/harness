@@ -27,9 +27,9 @@ Bridge 从会话网址提取 UUID，并连接配置中的 `hub_url`。蓝区收�
 单独一行写 `EOF`，下一行执行相同路径的发送命令。0.9.4 也支持用 `cross-zone-send - <<'EOF'` 直接传入 JSON，
 每个请求使用独立的 heredoc。两端均为 0.9.7 时，标准输入模式只打印一行 `validated <SHA-256>`。绿区从命令读取请求并核对摘要；文件路径模式继续输出完整请求。同一次调用可以连续发送多个请求。请求保存在命令交互中，结果继续由绿区发回原会话。
 
-Windows 蓝区通过 Git Bash 发送时，绿区 Bridge 使用 0.9.8 或更新版本，以识别
+Windows 蓝区通过 Git Bash 发送时，绿区 Bridge 使用 0.9.9 或更新版本，以识别
 `C:/...` 文件路径、CRLF 输出和 Codex 的 `CommandExecution` 完成事件。
-支持 PowerShell 用单引号包裹的 Git Bash 调用，例如：
+同时支持 HAPI 将完整 PowerShell argv 转成命令字符串后的格式。支持用单引号包裹的 Git Bash 调用，例如：
 
 ```powershell
 & 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send C:/Code/request.json'
