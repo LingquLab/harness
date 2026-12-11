@@ -480,6 +480,29 @@ class ExecutionBridgeTests(unittest.TestCase):
             time.sleep(0.01)
         self.fail("executor did not settle")
 
+    def test_git_bash_command_completion_executes_ping_and_returns_pong_once(self):
+        event = compact_exec(execution={'interpreter': 'python', 'script': "print('pong')"})
+        row = fixtures.message(event, 1)
+        row['content']['content']['data'] = {
+            'type': 'item_completed', 'item': {
+                'type': 'CommandExecution', 'status': 'completed', 'exit_code': 0,
+                'command': ['C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe', '-Command',
+                            "& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send C:/Code/ping.json'"],
+                'aggregated_output': (wire(event) + '\n').replace('\n', '\r\n')}}
+        self.client.rows.append(row)
+        self.bridge.catch_up()
+        result = self.finish()
+        self.assertEqual(result['status'], 'PASS')
+        self.assertIn('pong', result['summary'])
+        self.assertEqual(result['execution'], {'status': 'EXITED', 'exit_code': 0})
+        duplicate = {**row, 'id': '2', 'seq': 2, 'createdAt': 2000}
+        self.client.rows.append(duplicate)
+        self.bridge.catch_up()
+        self.bridge.work()
+        self.bridge.flush()
+        self.assertEqual(sum(e['type'] == 'RESULT' for _, e in self.client.sent), 1)
+        self.assertEqual(self.reviewer.calls, [])
+
     def test_failed_direct_exec_returns_redacted_stderr_and_traceback(self):
         script = (
             "import sys\n"

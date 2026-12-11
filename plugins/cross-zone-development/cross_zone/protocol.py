@@ -15,11 +15,41 @@ ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}\Z")
 REVISION = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 
 
-SEND_PATH = r"[A-Za-z0-9_./-]+"
-SEND_COMMAND = re.compile(rf"""(?:/bin/(?:ba)?sh -l?c )?(?P<quote>["']?)cross-zone-send {SEND_PATH}(?P=quote)""")
+SEND_PATH = r"(?:[A-Za-z]:/)?[A-Za-z0-9_./-]+"
+SEND_COMMAND = re.compile(rf"cross-zone-send {SEND_PATH}")
 HEREDOC_REQUEST = re.compile(
     rf"(?:cat[ \t]+>[ \t]*(?P<path>{SEND_PATH})|cross-zone-send -)[ \t]+<<(?P<quote>['\"])(?P<tag>[A-Za-z_][A-Za-z0-9_]*)(?P=quote)"
 )
+GIT_BASH_CALL = re.compile(
+    r"&[ \t]+'(?P<exe>[^'\r\n]+/Git/(?:bin|usr/bin)/bash\.exe)'[ \t]+"
+    r"(?P<option>-c|-lc)[ \t]+'(?P<script>(?:[^']|'')*)'", re.IGNORECASE
+)
+
+
+def _sender_script(command):
+    """只展开单层已知 shell 包装，命令体仍交给严格发送语法验证。"""
+    if isinstance(command, list):
+        if len(command) != 3 or not all(isinstance(x, str) for x in command):
+            return None
+        executable, option, script = command
+        name = executable.replace('\\', '/').rsplit('/', 1)[-1].lower()
+        if name in ('powershell.exe', 'pwsh.exe') and option.lower() == '-command':
+            match = GIT_BASH_CALL.fullmatch(script)
+            return match['script'].replace("''", "'") if match else None
+        if name in ('bash', 'sh', 'bash.exe') and option in ('-c', '-lc'):
+            return script
+        return None
+    if not isinstance(command, str):
+        return None
+    match = GIT_BASH_CALL.fullmatch(command)
+    if match:
+        return match['script'].replace("''", "'")
+    if command.startswith(('/bin/bash ', '/bin/sh ')):
+        try:
+            return _sender_script(shlex.split(command))
+        except ValueError:
+            return None
+    return command
 
 
 def sender_receipt(event):
@@ -29,16 +59,14 @@ def sender_receipt(event):
 def sender_outputs(command, stdout):
     if not isinstance(stdout, str):
         return []
+    command = _sender_script(command)
+    if command is None:
+        return []
+    # Windows Git Bash 的 stdout 和 heredoc 均可能携带 CRLF。
+    command = command.replace('\r\n', '\n')
+    stdout = stdout.replace('\r\n', '\n')
     if SEND_COMMAND.fullmatch(command):
         return [stdout] if stdout.startswith(MARKER) else []
-    if command.startswith(("/bin/bash ", "/bin/sh ")):
-        try:
-            args = shlex.split(command)
-        except ValueError:
-            return []
-        if len(args) != 3 or args[1] not in ("-c", "-lc"):
-            return []
-        command = args[2]
 
     emitted = iter(stdout.removesuffix("\n").split("\n"))
     pending = {}
@@ -126,9 +154,16 @@ def assistant_texts(message):
         result = data.get("output")
         if (not isinstance(result, dict) or data.get("is_error") is not False
                 or result.get("type") != "exec_command_end" or result.get("status") != "completed"
-                or result.get("exit_code") != 0 or not isinstance(result.get("command"), str)):
+                or result.get("exit_code") != 0):
             return []
-        return sender_outputs(result["command"], result.get("stdout"))
+        return sender_outputs(result.get("command"), result.get("stdout"))
+    if content.get('type') == 'codex' and data.get('type') == 'item_completed':
+        item = data.get('item')
+        if (not isinstance(item, dict) or item.get('type') != 'CommandExecution'
+                or item.get('status') != 'completed' or type(item.get('exit_code')) is not int
+                or item['exit_code'] != 0):
+            return []
+        return sender_outputs(item.get('command'), item.get('aggregated_output'))
     if content.get("type") == "codex" and data.get("type") == "message":
         return [data["message"]] if isinstance(data.get("message"), str) else []
     if content.get("type") == "output" and data.get("type") == "assistant":

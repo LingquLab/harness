@@ -60,6 +60,11 @@ green execution is confirmed by RESULT. When using a 0.9.7+ sender with an older
 use the file-path form above. Versions 0.9.4–0.9.6 of both components also support stdin
 with full stdout envelopes. Pass JSON directly using
 `cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line.
+Windows Git Bash 的盘符路径、CRLF 输出、PowerShell 单引号包装和 Codex
+`CommandExecution` 完成事件需要绿区 Bridge 0.9.8 或更新版本。
+例如 `& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send C:/Code/request.json'`。
+不要用输入重定向 `cross-zone-send - < request.json` 代替 heredoc；摘要回执需要
+命令中可核对的请求正文。升级后只恢复已确认未执行或可安全重复的请求。
 For multiple requests in one shell call, repeat that block or write a separate
 file for each request and send each file once. Keep the entire stdout intact.
 Use the same task/iteration/event IDs to check an ambiguous delivery. Green replies
