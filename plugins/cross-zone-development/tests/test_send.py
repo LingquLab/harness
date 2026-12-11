@@ -13,6 +13,22 @@ from test_bridge import general_task
 
 
 class CommandSendTests(unittest.TestCase):
+    def test_hapi_serialized_windows_command_is_consumed(self):
+        event = general_task()
+        executable = r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+        script = "& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send /c/Code/request.json'"
+        command = json.dumps(executable) + ' -Command ' + json.dumps(script)
+        result = {'type': 'exec_command_end', 'status': 'completed', 'exit_code': 0,
+                  'command': command, 'stdout': (wire(event) + '\n').replace('\n', '\r\n')}
+        data = {'type': 'tool-call-result', 'is_error': False, 'output': result}
+        row = {'content': {'role': 'agent', 'content': {'type': 'codex', 'data': data}}}
+        self.assertEqual([parse(t) for t in assistant_texts(row)], [event])
+        for broken in (command + '; echo extra', command + ' "extra"', command[:-1],
+                       command.replace('-Command', '-File'),
+                       command.replace('cross-zone-send /c/Code/request.json', 'cat /c/Code/request.json')):
+            result['command'] = broken
+            self.assertEqual(assistant_texts(row), [])
+
     def test_windows_git_bash_command_and_crlf_are_consumed(self):
         from cross_zone.protocol import sender_outputs
         event = general_task()

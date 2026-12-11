@@ -41,6 +41,21 @@ def _sender_script(command):
         return None
     if not isinstance(command, str):
         return None
+    if command.startswith('"'):
+        # HAPI 将 Windows argv 的两个字符串参数分别做 JSON 转义后拼成命令。
+        decoder = json.JSONDecoder()
+        try:
+            executable, end = decoder.raw_decode(command)
+            option, separator, body = command[end:].lstrip().partition(' ')
+            if not separator or option not in ('-Command', '-command', '-c', '-lc'):
+                return None
+            body = body.lstrip()
+            script, end = decoder.raw_decode(body)
+            if body[end:].strip():
+                return None
+        except ValueError:
+            return None
+        return _sender_script([executable, option, script])
     match = GIT_BASH_CALL.fullmatch(command)
     if match:
         return match['script'].replace("''", "'")
