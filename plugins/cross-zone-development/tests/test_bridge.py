@@ -115,7 +115,7 @@ class OpenTests(unittest.TestCase):
         event = open_event()
         self.assertEqual(event["protocol"], "cross-zone/v3")
         self.assertEqual(event["type"], "OPEN")
-        self.assertEqual(event["version"], "0.9.7")
+        self.assertEqual(event["version"], __version__)
         self.assertNotIn("target", event)
         self.assertNotIn("session_url", event)
         self.assertIn("green-open-", event["event_id"])

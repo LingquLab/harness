@@ -13,6 +13,58 @@ from test_bridge import general_task
 
 
 class CommandSendTests(unittest.TestCase):
+    def test_windows_git_bash_command_and_crlf_are_consumed(self):
+        from cross_zone.protocol import sender_outputs
+        event = general_task()
+        stdout = (wire(event) + '\n').replace('\n', '\r\n')
+        script = 'cross-zone-send C:/Code/pangu/request.json'
+        wrapper = "& 'C:/Program Files/Git/bin/bash.exe' -c '" + script + "'"
+        commands = [script, wrapper,
+                    ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe', '-Command', wrapper],
+                    ['C:/Program Files/Git/bin/bash.exe', '-lc', script],
+                    '/bin/bash -lc "cross-zone-send /c/Code/pangu/request.json"']
+        for command in commands:
+            with self.subTest(command=command):
+                self.assertEqual([parse(t) for t in sender_outputs(command, stdout)], [event])
+        for command in [wrapper + '; echo extra', wrapper.replace('-c', '-Command'),
+                        wrapper.replace('Git/bin/bash.exe', 'Other/run.exe'),
+                        wrapper.replace(script, script + '; true'),
+                        'cross-zone-send C:/Code/pangu/request.json; cat other',
+                        'cross-zone-send C:/Code/$(whoami)/request.json']:
+            with self.subTest(rejected=command):
+                self.assertEqual(sender_outputs(command, stdout), [])
+
+    def test_native_command_execution_item_matches_only_successful_main_command(self):
+        event = general_task()
+        item = {'type': 'CommandExecution', 'status': 'completed', 'exit_code': 0,
+                'command': ['C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe', '-Command',
+                            "& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send C:/Code/request.json'"],
+                'aggregated_output': (wire(event) + '\n').replace('\n', '\r\n')}
+        data = {'type': 'item_completed', 'item': item}
+        row = {'content': {'role': 'agent', 'content': {'type': 'codex', 'data': data}}}
+        self.assertEqual([parse(t) for t in assistant_texts(row)], [event])
+        for change in ({'exit_code': 1}, {'exit_code': False}, {'status': 'in_progress'},
+                       {'type': 'ToolResult'}, {'command': ['echo', wire(event)]}):
+            data['item'] = {**item, **change}
+            self.assertEqual(assistant_texts(row), [])
+        data['item'] = item
+        for change in ({'isSidechain': True}, {'scope_role': 'child'}, {'parentToolUseId': 'child'}):
+            row['content']['content']['data'] = {**data, **change}
+            self.assertEqual(assistant_texts(row), [])
+
+    def test_git_bash_stdin_receipt_and_changed_body(self):
+        from cross_zone.protocol import sender_outputs, sender_receipt
+        event = general_task()
+        body = json.dumps(event)
+        script = "cross-zone-send - <<'EOF'\n" + body + '\nEOF'
+        wrapper = "& 'C:/Program Files/Git/bin/bash.exe' -lc '" + script.replace("'", "''") + "'"
+        stdout = sender_receipt(event) + '\r\n'
+        self.assertEqual([parse(t) for t in sender_outputs(wrapper, stdout)], [event])
+        other = dict(event, event_id='changed-event')
+        changed = wrapper.replace(body, json.dumps(other))
+        self.assertEqual(sender_outputs(changed, stdout), [])
+        self.assertEqual(sender_outputs(wrapper, sender_receipt(other) + '\n'), [])
+
     def test_only_standalone_successful_sender_command_is_consumed(self):
         event = general_task()
         with tempfile.TemporaryDirectory() as tmp:
