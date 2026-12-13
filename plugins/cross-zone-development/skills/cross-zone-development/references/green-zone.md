@@ -10,6 +10,11 @@ workspace are runtime inputs, not configuration. Before
 sending anything, the bridge validates the launch workspace, CLI, and
 required configuration.
 Run one worker per session to serve multiple sessions concurrently.
+Green-local `config.local.json` accepts `delivery_mode` (`queue` by default,
+or `auto` / `steer`) for messages sent to blue. Strict `steer` never falls back
+to queue inside Bridge. Rejected task events stay in the outbox with their
+original message IDs; OPEN is sent directly and rejection fails startup.
+Restart Bridge after changing this configuration.
 After preflight passes, it binds before sending OPEN, then waits for subsequent
 EXEC, TASK, ANSWER and CANCEL messages. OPEN alone does not initiate a check.
 

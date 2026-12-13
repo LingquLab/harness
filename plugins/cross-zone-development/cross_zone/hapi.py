@@ -27,9 +27,12 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class HapiClient:
-    def __init__(self, base_url, access_key, timeout=20):
+    def __init__(self, base_url, access_key, timeout=20, *, delivery_mode="queue"):
+        if delivery_mode not in ("queue", "auto", "steer"):
+            raise ValueError("delivery_mode must be queue, auto or steer")
         self.base = base_url.rstrip("/") + "/api/"
         self.access_key = access_key
+        self.delivery_mode = delivery_mode
         self.timeout = timeout
         self.token = None
         self.expires = 0
@@ -130,7 +133,7 @@ class HapiClient:
 
     def send(self, session, text, event_id):
         path = "sessions/" + urllib.parse.quote(session, safe="") + "/messages"
-        return self.request(path, "POST", {"text": text, "localId": event_id, "deliveryMode": "queue"})
+        return self.request(path, "POST", {"text": text, "localId": event_id, "deliveryMode": self.delivery_mode})
 
     def listen(self, session, wake, stop):
         """SSE is an accelerator only. Durable REST cursors remain authoritative."""

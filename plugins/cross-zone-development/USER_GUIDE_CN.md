@@ -270,6 +270,7 @@ Bridge 发起的 HAPI REST、`/api/events` SSE 和 EXEC 审查 API 请求都携�
 | --- | --- | --- |
 | `hub_url` | 模板为 `http://sub.kurox.cn/` | HAPI Hub 地址 |
 | `access_key` | 模板占位符，需本地替换 | HAPI 凭据；设为 null 时可使用 `HAPI_ACCESS_KEY`，否则启动时提示输入 |
+| `delivery_mode` | `queue`；可选 `queue`、`auto`、`steer` | 绿区向蓝区会话发送 OPEN、通知和结果时使用的 HAPI 投递模式 |
 | `poll_seconds` | 5，允许 0.1–300 | 已绑定会话 REST 兜底间隔；SSE 合并间隔为该值与 1 秒的较小值 |
 | `sse` | true | 开启服务器事件通知，加速已绑定会话消息获取 |
 | `max_task_seconds` | 已移除 | 旧配置忽略 |
@@ -283,6 +284,8 @@ Bridge 发起的 HAPI REST、`/api/events` SSE 和 EXEC 审查 API 请求都携�
 | `exec_review.model` | 模板为 `qwen3.8-flash-next` | 审查模型 |
 | `exec_review.api_key` | 模板占位符，按接口要求替换 | 审查接口密钥 |
 | `exec_review.timeout_seconds` | 300，整数 1–600 | 审查超时上限 |
+
+在本机 `config.local.json` 中设置 `"delivery_mode": "steer"` 可要求向正在运行且支持 steering 的蓝区会话插入消息。`queue` 使用排队投递；`auto` 优先尝试 steering，允许排队回退；严格 `steer` 在目标空闲、离线或不支持时可能被 Hub 拒绝。Bridge 不会把严格 `steer` 改为 `queue`。任务通知和结果发送失败时保留在 outbox，后续重试继续使用原消息 ID 和配置的模式；`OPEN` 直接发送，被拒绝会导致启动失败。修改配置后需重启 Bridge；投递被接受不代表蓝区已处理消息。
 
 旧配置显式写有较小的审查超时（如 60 秒）时仍使用原值。
 需要新默认值时将其改为 300 或删除该字段，再重启。

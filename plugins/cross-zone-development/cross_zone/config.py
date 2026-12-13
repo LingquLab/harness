@@ -18,6 +18,9 @@ def load_config(path):
     if isinstance(legacy_target, str):
         config["_legacy_target"] = legacy_target
     config.setdefault("access_key", None)
+    config.setdefault("delivery_mode", "queue")
+    if config["delivery_mode"] not in ("queue", "auto", "steer"):
+        raise ValueError("delivery_mode must be queue, auto or steer")
     if config["access_key"] is not None and (not isinstance(config["access_key"], str) or not config["access_key"].strip()):
         raise ValueError("access_key must be a non-empty string or null")
     ignored = {"session_id", "session_url", "state_dir", "workspace_dir", "key_env",
