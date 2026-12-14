@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-使用 `codex plugin add cross-zone-development@lingqulab` 安装。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
+使用 `codex plugin add cross-zone-development@lingqulab` 安装；在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 复制到 `~/.gemini/config/skills/cross-zone-development`（或项目 `.agents/skills/cross-zone-development`）。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
 
 从绿区授权的任务工作目录启动 Bridge：
 
@@ -20,12 +20,21 @@ Bridge 从会话网址提取 UUID，并连接配置中的 `hub_url`。蓝区收�
 
 ## 蓝区通过命令发送
 
-绿区升级到 0.9.7 并在原会话重新 open 后，会公布 `send.codex-command.v1`。
+绿区升级到 0.9.7 并在原会话重新 open 后，会公布 `send.codex-command.v1`；升级到 0.9.11 或更新版本后，还会公布 `send.agy-command.v1`，支持 Antigravity（`hapi agy`）通过 `run_command`（按 `callId` 关联 `tool-call` 与 `tool-call-result`）发送命令，同时忽略未定稿的流式文本快照（`live`/`streamSnapshot`）。
 蓝区在 Python 环境中运行 `python -m pip install ./plugins/cross-zone-development`，
-确保 `cross-zone-send` 在 PATH 中。Codex 将请求 JSON 写入文件，再单独执行
-`cross-zone-send /tmp/request.json`。也可以在同一次命令调用中先用 `cat > /tmp/request.json <<'EOF'` 写入 JSON，
-单独一行写 `EOF`，下一行执行相同路径的发送命令。0.9.4 也支持用 `cross-zone-send - <<'EOF'` 直接传入 JSON，
-每个请求使用独立的 heredoc。两端均为 0.9.7 时，标准输入模式只打印一行 `validated <SHA-256>`。绿区从命令读取请求并核对摘要；文件路径模式继续输出完整请求。同一次调用可以连续发送多个请求。请求保存在命令交互中，结果继续由绿区发回原会话。
+确保 `cross-zone-send` 在 PATH 中。两端均为 0.9.7 或更新版本时，优先使用内联 heredoc
+`cross-zone-send - <<'EOF'` 直接传入 JSON，单独一行写 `EOF`；每个请求使用独立的 heredoc，
+标准输入模式只打印一行 `validated <SHA-256>`，绿区从命令读取请求并核对摘要。
+
+禁止使用 `cross-zone-send - < 本地文件`（或 `cat 本地文件 | cross-zone-send -`）：
+这种写法的命令里没有请求正文，输出也只有校验哈希，绿区 Bridge 看不到完整请求；
+0.9.11 起 `cross-zone-send -` 也会直接拒绝本地文件重定向。如果需要使用本地文本文件或较长脚本，
+改用 Git 模式（见[session 脚本参考](skills/cross-zone-development/references/session-scripts.md)，
+先发布到 `CrossZoneScript` 会话分支，再用短小的内联 heredoc 发送 commit 引用）。
+
+兼容旧版 Bridge 或显式使用文件路径模式时，Codex 可将请求 JSON 写入文件并直接执行
+`cross-zone-send /tmp/request.json`（或同次调用先 `cat > /tmp/request.json <<'EOF'` 再执行相同路径的发送命令），
+文件路径模式继续输出完整请求。同一次调用可以连续发送多个请求。请求保存在命令交互中，结果继续由绿区发回原会话。
 
 Windows 蓝区通过 Git Bash 发送时，绿区 Bridge 使用 0.9.9 或更新版本，以识别
 `C:/...` 文件路径、CRLF 输出和 Codex 的 `CommandExecution` 完成事件。

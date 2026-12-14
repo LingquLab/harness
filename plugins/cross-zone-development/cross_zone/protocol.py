@@ -24,6 +24,10 @@ GIT_BASH_CALL = re.compile(
     r"&[ \t]+'(?P<exe>[^'\r\n]+/Git/(?:bin|usr/bin)/bash\.exe)'[ \t]+"
     r"(?P<option>-c|-lc)[ \t]+'(?P<script>(?:[^']|'')*)'", re.IGNORECASE
 )
+AGY_COMMAND_OUTPUT = re.compile(
+    r"\ACommand exited with code (?P<code>-?\d+)\.\s*\n\s*Command output:\n?(?P<stdout>.*)\Z",
+    re.DOTALL,
+)
 
 
 def _sender_script(command):
@@ -78,9 +82,9 @@ def sender_outputs(command, stdout):
     if command is None:
         return []
     # Windows Git Bash 的 stdout 和 heredoc 均可能携带 CRLF。
-    command = command.replace('\r\n', '\n')
+    command = command.replace('\r\n', '\n').removesuffix('\n')
     stdout = stdout.replace('\r\n', '\n')
-    if SEND_COMMAND.fullmatch(command):
+    if SEND_COMMAND.fullmatch(command) and command != "cross-zone-send -":
         return [stdout] if stdout.startswith(MARKER) else []
 
     emitted = iter(stdout.removesuffix("\n").split("\n"))
@@ -147,8 +151,73 @@ def fingerprint(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
-def assistant_texts(message):
-    """Match HAPI's Codex/Claude envelopes, excluding tools and sidechains."""
+def _record_tool_call(data, pending_calls):
+    if not isinstance(pending_calls, dict) or data.get("status") == "failed":
+        return
+    call_id = data.get("callId")
+    name = data.get("name")
+    tool_input = data.get("input")
+    if not isinstance(call_id, str) or not call_id or not isinstance(tool_input, dict):
+        return
+    if name == "Bash":
+        command = tool_input.get("command")
+    elif name == "run_command":
+        command = tool_input.get("CommandLine") if "CommandLine" in tool_input else tool_input.get("command")
+    else:
+        return
+    if isinstance(command, str) and command:
+        pending_calls[call_id] = command
+
+
+def _paired_tool_result_outputs(data, pending_calls):
+    if not isinstance(pending_calls, dict):
+        return []
+    call_id = data.get("callId")
+    if not isinstance(call_id, str) or call_id not in pending_calls:
+        return []
+    if data.get("is_error") is True:
+        pending_calls.pop(call_id, None)
+        return []
+    if data.get("is_error") is not False:
+        return []
+    command = pending_calls[call_id]
+    result = data.get("output")
+    stdout = None
+    terminal = False
+    if isinstance(result, dict) and isinstance(result.get("stdout"), str) and "type" not in result:
+        if "exit_code" in result:
+            if type(result["exit_code"]) is not int or result["exit_code"] != 0:
+                pending_calls.pop(call_id, None)
+                return []
+            terminal = True
+        stdout = result["stdout"]
+    else:
+        raw_text = None
+        if isinstance(result, str):
+            raw_text = result
+        elif isinstance(result, dict) and isinstance(result.get("output"), str) and "type" not in result:
+            if "exit_code" in result and (type(result["exit_code"]) is not int or result["exit_code"] != 0):
+                pending_calls.pop(call_id, None)
+                return []
+            raw_text = result["output"]
+        if isinstance(raw_text, str):
+            match = AGY_COMMAND_OUTPUT.fullmatch(raw_text.replace("\r\n", "\n"))
+            if match:
+                if int(match["code"]) != 0:
+                    pending_calls.pop(call_id, None)
+                    return []
+                stdout = match["stdout"].rstrip("\r\n")
+                terminal = True
+    if stdout is None:
+        return []
+    outputs = sender_outputs(command, stdout)
+    if outputs or terminal:
+        pending_calls.pop(call_id, None)
+    return outputs
+
+
+def assistant_texts(message, pending_calls=None):
+    """Match HAPI's Codex/Antigravity/Claude envelopes, excluding tools and sidechains."""
     envelope = message.get("content")
     if not isinstance(envelope, dict) or envelope.get("role") != "agent":
         return []
@@ -165,13 +234,16 @@ def assistant_texts(message):
     scope = data.get("scope")
     if isinstance(scope, dict) and scope.get("role") not in (None, "main", "root", "parent"):
         return []
+    if content.get("type") == "codex" and data.get("type") == "tool-call":
+        _record_tool_call(data, pending_calls)
+        return []
     if content.get("type") == "codex" and data.get("type") == "tool-call-result":
         result = data.get("output")
-        if (not isinstance(result, dict) or data.get("is_error") is not False
-                or result.get("type") != "exec_command_end" or result.get("status") != "completed"
-                or result.get("exit_code") != 0):
-            return []
-        return sender_outputs(result.get("command"), result.get("stdout"))
+        if (isinstance(result, dict) and data.get("is_error") is False
+                and result.get("type") == "exec_command_end" and result.get("status") == "completed"
+                and type(result.get("exit_code")) is int and result.get("exit_code") == 0):
+            return sender_outputs(result.get("command"), result.get("stdout"))
+        return _paired_tool_result_outputs(data, pending_calls)
     if content.get('type') == 'codex' and data.get('type') == 'item_completed':
         item = data.get('item')
         if (not isinstance(item, dict) or item.get('type') != 'CommandExecution'
@@ -180,6 +252,8 @@ def assistant_texts(message):
             return []
         return sender_outputs(item.get('command'), item.get('aggregated_output'))
     if content.get("type") == "codex" and data.get("type") == "message":
+        if data.get("live") is True or data.get("streamSnapshot") is True:
+            return []
         return [data["message"]] if isinstance(data.get("message"), str) else []
     if content.get("type") == "output" and data.get("type") == "assistant":
         body = data.get("message", {})
@@ -366,4 +440,4 @@ def wire(event, *, readable=False):
 def open_event():
     """Announce readiness in the HAPI conversation selected by the operator."""
     return {"protocol": PROTOCOL, "type": "OPEN", "event_id": "green-open-" + uuid.uuid4().hex,
-            "capabilities": [*CAPABILITIES, "send.codex-command.v1"], "version": __version__}
+            "capabilities": [*CAPABILITIES, "send.codex-command.v1", "send.agy-command.v1"], "version": __version__}

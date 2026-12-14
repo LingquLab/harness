@@ -519,6 +519,53 @@ class ExecutionBridgeTests(unittest.TestCase):
         self.assertEqual(result['execution'], {'status': 'EXITED', 'exit_code': 0})
         self.assertEqual(self.reviewer.calls, [])
 
+    def test_antigravity_tool_call_survives_across_polls_and_ignores_live_snapshots(self):
+        from cross_zone.protocol import sender_receipt
+        event = compact_exec(execution={'interpreter': 'python', 'script': "print('pong')"})
+        script = "cross-zone-send - <<'EOF'\n" + json.dumps(event) + "\nEOF"
+
+        # Poll 1: unfinished streaming snapshot + Antigravity tool-call start.
+        live_snapshot = fixtures.message(event, 1)
+        live_snapshot['content']['content']['data'] = {
+            'type': 'message', 'message': 'CROSS_ZONE\n{"protocol":', 'id': 's1',
+            'live': True, 'streamSnapshot': True,
+        }
+        tool_call = fixtures.message(event, 2)
+        tool_call['content']['content']['data'] = {
+            'type': 'tool-call', 'name': 'Bash', 'callId': 'agy-call-1',
+            'input': {'command': script, 'cwd': '/workspace'}, 'status': 'in_progress',
+        }
+        self.client.rows.extend([live_snapshot, tool_call])
+        self.bridge.catch_up()
+        self.bridge.flush()
+        self.assertEqual(self.client.sent, [])
+
+        # Poll 2: background placeholder result must keep callId pending.
+        placeholder = fixtures.message(event, 3)
+        placeholder['content']['content']['data'] = {
+            'type': 'tool-call-result', 'callId': 'agy-call-1', 'is_error': False,
+            'output': {'stdout': 'Running in the background. The result appears when agy reports it.'},
+        }
+        self.client.rows.append(placeholder)
+        self.bridge.catch_up()
+        self.bridge.flush()
+        self.assertEqual(self.client.sent, [])
+
+        # Poll 3: real command completion result triggers execution.
+        tool_result = fixtures.message(event, 4)
+        tool_result['content']['content']['data'] = {
+            'type': 'tool-call-result', 'callId': 'agy-call-1', 'is_error': False,
+            'output': {'stdout': sender_receipt(event), 'exit_code': 0},
+        }
+        self.client.rows.append(tool_result)
+        self.bridge.catch_up()
+        result = self.finish()
+        self.assertEqual(result['status'], 'PASS')
+        self.assertIn('pong', result['summary'])
+        self.assertEqual(result['execution'], {'status': 'EXITED', 'exit_code': 0})
+        self.assertEqual(sum(e['type'] == 'REJECTED' for _, e in self.client.sent), 0)
+        self.assertEqual(self.reviewer.calls, [])
+
     def test_failed_direct_exec_returns_redacted_stderr_and_traceback(self):
         script = (
             "import sys\n"

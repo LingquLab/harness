@@ -46,28 +46,41 @@ than assuming task IDs isolate resources. Follow the protocol's scheduling rules
 
 All v3 messages omit `target`; the current HAPI session supplies the binding.
 Check the green OPEN Bridge version, then dispatch existing authorized work if ready; otherwise wait.
-When green OPEN advertises `send.codex-command.v1` in a Codex session, write the
-authorized TASK/EXEC/ANSWER/CANCEL JSON object to a blue-local file with a simple
-path (letters, digits, underscore, dot, slash or hyphen). Run exactly
-`cross-zone-send /absolute/path/request.json` as its own shell command. With Bridge 0.9.3 or later, the same shell call may instead
-write the JSON with `cat > /absolute/path/request.json <<'EOF'`, close it with
-`EOF` on its own line, then run the sender on the next line with the same path. The
-successful command output carries the request in the current session. Keep it in
-the command interaction; do not paste the envelope into chat or send it twice.
-With Bridge and sender 0.9.7 or later, prefer stdin to avoid duplicating the request in stdout.
-The sender prints one `validated <sha256>` receipt per request. This confirms local validation;
-green execution is confirmed by RESULT. When using a 0.9.7+ sender with an older Bridge,
-use the file-path form above. Versions 0.9.4–0.9.6 of both components also support stdin
-with full stdout envelopes. Pass JSON directly using
-`cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line.
+When green OPEN advertises `send.codex-command.v1` in a Codex session, or
+`send.agy-command.v1` in an Antigravity (`hapi agy`) session (Bridge 0.9.11+),
+prefer inline heredoc stdin on Bridge and sender 0.9.7 or later: pass the
+authorized TASK/EXEC/ANSWER/CANCEL JSON object directly with
+`cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line. In
+Antigravity, run it through `run_command`; Bridge 0.9.11+ pairs `tool-call` and
+`tool-call-result` by `callId` and ignores unfinished streaming text snapshots
+(`live`/`streamSnapshot`). The sender prints one `validated <sha256>` receipt
+per request without duplicating the request in stdout; this confirms local
+validation only, and green execution is confirmed by RESULT. Keep the command
+output in the command interaction; do not paste the envelope into chat or send
+it twice.
+
+**禁止使用 `cross-zone-send - < 本地文件`（以及 `cat 本地文件 | cross-zone-send -` 等本地文件输入重定向/管道模式）**：
+这种写法的命令里没有请求正文，标准输入模式又只输出校验哈希，绿区 Bridge 看不到完整请求；
+从 0.9.11 起 `cross-zone-send -` 也会直接拒绝本地文件重定向。
+**如果需要使用本地文本文件或较长脚本，改用 Git 模式**（见 [session-scripts.md](session-scripts.md)，
+用 `scripts/publish-session-script --file ...` 发布到 `CrossZoneScript` 会话分支，再用短小的
+`cross-zone-send - <<'EOF'` 发送 pinned commit 引用）。
+
+Only when targeting an older Bridge (< 0.9.7) or explicitly using file-path mode,
+write the JSON object to a blue-local file with a simple path (letters, digits,
+underscore, dot, slash or hyphen) and run `cross-zone-send /absolute/path/request.json`
+directly as its own shell command (never `- < request.json`), or on Bridge 0.9.3+
+write it with `cat > /absolute/path/request.json <<'EOF'`, `EOF` on its own line,
+and `cross-zone-send /absolute/path/request.json` on the next line. Versions
+0.9.4–0.9.6 of both components also support `cross-zone-send - <<'EOF'` with full
+stdout envelopes.
 Windows Git Bash 的盘符路径、CRLF 输出、PowerShell 单引号包装和 Codex
 `CommandExecution` 完成事件需要绿区 Bridge 0.9.9 或更新版本。
 此版本同时识别 HAPI 将 Windows argv 序列化成完整 PowerShell 命令字符串的形式。
 例如 `& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send C:/Code/request.json'`。
-不要用输入重定向 `cross-zone-send - < request.json` 代替 heredoc；摘要回执需要
-命令中可核对的请求正文。升级后只恢复已确认未执行或可安全重复的请求。
-For multiple requests in one shell call, repeat that block or write a separate
-file for each request and send each file once. Keep the entire stdout intact.
+升级后只恢复已确认未执行或可安全重复的请求。
+For multiple requests in one shell call, repeat the inline heredoc block (or use
+separate file-path commands). Keep the entire stdout intact.
 Use the same task/iteration/event IDs to check an ambiguous delivery. Green replies
 through the existing user-message channel.
 
@@ -196,4 +209,4 @@ or report the specific blocker; do not loop the same failing command. Automatic
 Bridge fallback still uses saved output once and never reruns the operation.
 
 For commit-pinned Git scripts, see [session-scripts.md](session-scripts.md).
-Use inline EXEC for short one-off commands; reusable scripts belong in CrossZoneScript.
+Use inline EXEC for short one-off commands; reusable scripts or local text files belong in Git mode (CrossZoneScript), never `cross-zone-send - < file`.

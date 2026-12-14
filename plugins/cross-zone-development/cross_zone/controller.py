@@ -68,6 +68,7 @@ class Bridge:
     def _save_binding(self, cursor):
         self.store.set_meta("cursor", cursor)
         self.store.set_meta("bound_at", int(time.time() * 1000))
+        self.store.set_meta("pending_tool_calls", {})
 
     def bind(self, *, fresh=False):
         if not fresh and self.store.get_meta("cursor") is not None:
@@ -203,8 +204,12 @@ class Bridge:
                 if next_cursor["seq"] is None or (has_more and next_cursor["seq"] <= cursor["seq"]):
                     raise CursorReset("Hub pagination made no progress")
             with self.store.db:
+                pending_calls = self.store.get_meta("pending_tool_calls")
+                if not isinstance(pending_calls, dict):
+                    pending_calls = {}
+                before = dict(pending_calls)
                 for message in messages:
-                    for text in assistant_texts(message):
+                    for text in assistant_texts(message, pending_calls=pending_calls):
                         try:
                             event = parse(text)
                             if event:
@@ -214,6 +219,10 @@ class Bridge:
                             self.store.db.execute("INSERT OR IGNORE INTO outbox(id,text,created) VALUES (?,?,?)",
                                                   (rejection["event_id"], wire(rejection, readable=True), time.time()))
                             LOG.warning("Malformed cross-zone envelope rejected: %s", exc)
+                if pending_calls != before:
+                    if len(pending_calls) > 256:
+                        pending_calls = dict(list(pending_calls.items())[-256:])
+                    self.store.set_meta("pending_tool_calls", pending_calls)
                 self.store.set_meta("cursor", next_cursor)
             if not has_more or cursor["seq"] is None:
                 return

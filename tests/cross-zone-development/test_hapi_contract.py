@@ -44,6 +44,7 @@ class HapiContractTest(unittest.TestCase):
             "session_url": "sessions/01234567-89ab-cdef-0123-456789abcdef",
         })
         self.assertNotIn("session_url", validate_open(open_event()))
+        self.assertIn("send.agy-command.v1", open_event()["capabilities"])
         self.assertNotIn("task_id", event)
         self.assertNotIn("iteration", event)
         self.assertNotIn("revision", event)
@@ -97,6 +98,9 @@ class HapiContractTest(unittest.TestCase):
         self.assertIn("never apply TASK validation", protocol)
         self.assertNotIn("send one formal TASK", blue)
         self.assertIn("blue neither requests nor names", blue)
+        self.assertIn("send.agy-command.v1", blue)
+        self.assertIn("cross-zone-send - <", blue)
+        self.assertIn("Git 模式", blue)
         self.assertIn("<plugin-dir>/start-bridge.sh open <session-url>", green)
         self.assertIn("runtime inputs", green)
         self.assertIn("`.state/<session-id>`", green)
@@ -127,7 +131,7 @@ class HapiContractTest(unittest.TestCase):
     def test_release_metadata_is_consistent(self) -> None:
         import tomllib
         version = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]["version"]
-        self.assertEqual(version, "0.9.10")
+        self.assertEqual(version, "0.9.11")
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["version"], version)
         self.assertIn(f'__version__ = "{version}"', (PLUGIN / "cross_zone/__init__.py").read_text())

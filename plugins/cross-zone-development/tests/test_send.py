@@ -1,14 +1,17 @@
 import contextlib
 import io
 import json
+import os
 import shlex
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from cross_zone.protocol import assistant_texts, parse, wire
-from cross_zone.send import main
+from cross_zone.protocol import assistant_texts, parse, sender_outputs, sender_receipt, wire
+from cross_zone.send import _is_heredoc_temp_file, main
 from test_bridge import general_task
 
 
@@ -140,3 +143,170 @@ class CommandSendTests(unittest.TestCase):
             self.assertEqual([parse(text) for text in sender_outputs(command, stdout)], events)
             for broken in (stdout[:-10], "".join(reversed(records)), stdout + records[0]):
                 self.assertEqual(sender_outputs(command, broken), [])
+
+    def test_stdin_local_file_redirection_is_rejected_by_cli_and_protocol(self):
+        event = general_task()
+        body = json.dumps(event)
+        receipt = sender_receipt(event) + "\n"
+        envelope = wire(event) + "\n"
+        for bad_command in (
+            "cross-zone-send -",
+            "cross-zone-send - < /tmp/request.json",
+            "cross-zone-send - < C:/Code/request.json",
+            "& 'C:/Program Files/Git/bin/bash.exe' -c 'cross-zone-send - < C:/Code/request.json'",
+            '/bin/bash -lc "cross-zone-send - < /tmp/request.json"',
+            "cat /tmp/request.json | cross-zone-send -",
+        ):
+            for output in (receipt, envelope):
+                with self.subTest(command=bad_command, output=output[:16]):
+                    self.assertEqual(sender_outputs(bad_command, output), [])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            request = Path(tmp) / "request.json"
+            request.write_text(body, encoding="utf-8")
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with request.open("r", encoding="utf-8") as handle:
+                with patch("sys.argv", ["cross-zone-send", "-"]), patch("sys.stdin", handle), \
+                        contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr), \
+                        self.assertRaises(SystemExit) as raised:
+                    main()
+            self.assertEqual(raised.exception.code, 1)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("cross-zone-send - < file", stderr.getvalue())
+            self.assertIn("CrossZoneScript", stderr.getvalue())
+
+            if os.name != "nt":
+                plugin_root = str(Path(__file__).resolve().parents[1])
+                env = {**os.environ, "PYTHONPATH": plugin_root}
+                run_cmd = f"{shlex.quote(sys.executable)} -c 'from cross_zone.send import main; main()' -"
+
+                redirect = subprocess.run(
+                    ["/bin/bash", "-c", f"{run_cmd} < {shlex.quote(str(request))}"],
+                    capture_output=True, text=True, env=env, check=False,
+                )
+                self.assertEqual(redirect.returncode, 1)
+                self.assertEqual(redirect.stdout, "")
+                self.assertIn("forbidden", redirect.stderr)
+
+                heredoc = subprocess.run(
+                    ["/bin/bash", "-c", f"{run_cmd} <<'EOF'\n{body}\nEOF"],
+                    capture_output=True, text=True, env=env, check=False,
+                )
+                self.assertEqual(heredoc.returncode, 0, heredoc.stderr)
+                self.assertEqual(heredoc.stdout, receipt)
+
+                large_event = {
+                    "protocol": "cross-zone/v3",
+                    "type": "EXEC",
+                    "event_id": "blue-large-1",
+                    "task_id": "large-heredoc",
+                    "iteration": 1,
+                    "execution": {"interpreter": "python", "script": "#" + ("x" * 70000) + "\nprint('ok')\n"},
+                    "execution_timeout_seconds": 30,
+                }
+                large_body = json.dumps(large_event)
+                large_heredoc = subprocess.run(
+                    ["/bin/bash", "-c", f"{run_cmd} <<'EOF'\n{large_body}\nEOF"],
+                    capture_output=True, text=True, env=env, check=False,
+                )
+                self.assertEqual(large_heredoc.returncode, 0, large_heredoc.stderr)
+                self.assertEqual(large_heredoc.stdout, sender_receipt(large_event) + "\n")
+
+    def test_windows_heredoc_temp_file_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            temp_dir = Path(tmp)
+            heredoc_tmp = temp_dir / "sh-thd.xhoqaX"
+            local_in_tmp = temp_dir / "request.json"
+            other_dir = temp_dir / "work"
+            other_dir.mkdir()
+            fake_heredoc = other_dir / "sh-thd.xhoqaX"
+            with patch("cross_zone.send.os.name", "nt"), \
+                    patch("cross_zone.send.tempfile.gettempdir", return_value=str(temp_dir)), \
+                    patch.dict("cross_zone.send.os.environ", {"TMPDIR": "", "TEMP": "", "TMP": ""}):
+                with patch("cross_zone.send._windows_fd_path", return_value=heredoc_tmp):
+                    self.assertTrue(_is_heredoc_temp_file(0, None))
+                for rejected in (local_in_tmp, fake_heredoc, None):
+                    with patch("cross_zone.send._windows_fd_path", return_value=rejected):
+                        self.assertFalse(_is_heredoc_temp_file(0, None))
+
+    def test_antigravity_paired_tool_call_and_result_are_consumed(self):
+        event = general_task()
+        body = json.dumps(event)
+        script = f"cross-zone-send - <<'EOF'\n{body}\nEOF"
+        receipt = sender_receipt(event)
+
+        def row(data):
+            return {"content": {"role": "agent", "content": {"type": "codex", "data": data}}}
+
+        pending = {}
+        call_msg = row({"type": "tool-call", "name": "Bash", "callId": "agy-1",
+                        "input": {"command": script, "cwd": "/workspace"}, "status": "in_progress"})
+        self.assertEqual(assistant_texts(call_msg, pending_calls=pending), [])
+        self.assertEqual(pending, {"agy-1": script})
+
+        # Background placeholder must not consume or erase the pending callId.
+        placeholder = row({"type": "tool-call-result", "callId": "agy-1", "is_error": False,
+                           "output": {"stdout": "Running in the background. The result appears when agy reports it."}})
+        self.assertEqual(assistant_texts(placeholder, pending_calls=pending), [])
+        self.assertIn("agy-1", pending)
+
+        # Real completion from mapAgyToolResult (trimmed stdout, exit_code=0).
+        result_msg = row({"type": "tool-call-result", "callId": "agy-1", "is_error": False,
+                          "output": {"stdout": receipt, "exit_code": 0}})
+        self.assertEqual([parse(t) for t in assistant_texts(result_msg, pending_calls=pending)], [event])
+        self.assertNotIn("agy-1", pending)
+        # Replaying the same result does not emit again once callId is popped.
+        self.assertEqual(assistant_texts(result_msg, pending_calls=pending), [])
+
+        # Raw unmapped run_command + framed agy output (dict and str forms).
+        for idx, output in enumerate((
+            {"output": f"Command exited with code 0.\n\nCommand output:\n{receipt}\n", "exit_code": 0},
+            f"Command exited with code 0.\n\nCommand output:\n{receipt}\r\n",
+        )):
+            call_id = f"raw-{idx}"
+            assistant_texts(row({"type": "tool-call", "name": "run_command", "callId": call_id,
+                                 "input": {"CommandLine": script}, "status": "in_progress"}), pending_calls=pending)
+            texts = assistant_texts(row({"type": "tool-call-result", "callId": call_id,
+                                         "is_error": False, "output": output}), pending_calls=pending)
+            self.assertEqual([parse(t) for t in texts], [event])
+
+        # Rejected cases: failed exit, non-Bash tool, sidechain/child scope, forbidden `< file`.
+        for call_data, res_data in (
+            ({"type": "tool-call", "name": "Bash", "callId": "fail-1", "input": {"command": script}},
+             {"type": "tool-call-result", "callId": "fail-1", "is_error": True, "output": {"stdout": receipt, "exit_code": 0}}),
+            ({"type": "tool-call", "name": "Bash", "callId": "fail-2", "input": {"command": script}},
+             {"type": "tool-call-result", "callId": "fail-2", "is_error": False, "output": {"stdout": receipt, "exit_code": 1}}),
+            ({"type": "tool-call", "name": "Bash", "callId": "fail-3", "input": {"command": script}},
+             {"type": "tool-call-result", "callId": "fail-3", "is_error": False, "output": {"stdout": receipt, "exit_code": False}}),
+            ({"type": "tool-call", "name": "Bash", "callId": "fail-4", "input": {"command": script}},
+             {"type": "tool-call-result", "callId": "fail-4", "is_error": False,
+              "output": f"Command exited with code 1.\n\nCommand output:\n{receipt}\n"}),
+            ({"type": "tool-call", "name": "Read", "callId": "fail-5", "input": {"command": script}},
+             {"type": "tool-call-result", "callId": "fail-5", "is_error": False, "output": {"stdout": receipt, "exit_code": 0}}),
+            ({"type": "tool-call", "name": "Bash", "callId": "fail-6", "input": {"command": script}, "isSidechain": True},
+             {"type": "tool-call-result", "callId": "fail-6", "is_error": False, "output": {"stdout": receipt, "exit_code": 0}}),
+            ({"type": "tool-call", "name": "Bash", "callId": "fail-7", "input": {"command": script}},
+             {"type": "tool-call-result", "callId": "fail-7", "is_error": False, "scope_role": "child",
+              "output": {"stdout": receipt, "exit_code": 0}}),
+            ({"type": "tool-call", "name": "Bash", "callId": "fail-8", "input": {"command": "cross-zone-send - < /tmp/request.json"}},
+             {"type": "tool-call-result", "callId": "fail-8", "is_error": False, "output": {"stdout": receipt, "exit_code": 0}}),
+        ):
+            scoped_pending = {}
+            assistant_texts(row(call_data), pending_calls=scoped_pending)
+            self.assertEqual(assistant_texts(row(res_data), pending_calls=scoped_pending), [])
+
+    def test_antigravity_streaming_snapshots_are_ignored_until_settled(self):
+        event = general_task()
+        partial = "CROSS_ZONE\n{\"protocol\":\"cross-zone/v3\""
+        settled = wire(event)
+        for data in (
+            {"type": "message", "message": partial, "id": "stream-1", "live": True, "streamSnapshot": True},
+            {"type": "message", "message": settled, "id": "stream-1", "live": True},
+            {"type": "message", "message": settled, "id": "stream-1", "streamSnapshot": True},
+        ):
+            row = {"content": {"role": "agent", "content": {"type": "codex", "data": data}}}
+            self.assertEqual(assistant_texts(row), [])
+        settled_row = {"content": {"role": "agent", "content": {
+            "type": "codex", "data": {"type": "message", "message": settled, "id": "stream-1"}
+        }}}
+        self.assertEqual([parse(t) for t in assistant_texts(settled_row)], [event])

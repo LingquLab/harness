@@ -6,7 +6,7 @@ Run checks in a protected green environment while continuing development in blue
 
 ## Get started
 
-Install with `codex plugin add cross-zone-development@lingqulab`. In green, prepare Windows with Python 3.11+, Git for Windows and CodeAgentCLI, and copy the plugin to an approved local location. Copy `config.windows.json` to `config.local.json` and configure the HAPI access key; keep this file private.
+Install with `codex plugin add cross-zone-development@lingqulab`. For Antigravity (`hapi agy`) in blue, copy `plugins/cross-zone-development/skills/cross-zone-development` into `~/.gemini/config/skills/cross-zone-development` (or `.agents/skills/cross-zone-development`), install `cross-zone-send` via `python -m pip install ./plugins/cross-zone-development`, and use Bridge 0.9.11+ (`send.agy-command.v1`). In green, prepare Windows with Python 3.11+, Git for Windows and CodeAgentCLI, and copy the plugin to an approved local location. Copy `config.windows.json` to `config.local.json` and configure the HAPI access key; keep this file private.
 
 From the approved green task workspace, start the Bridge:
 
