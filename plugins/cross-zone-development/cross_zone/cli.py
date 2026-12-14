@@ -130,7 +130,7 @@ def main():
         local_only = args.command in ("status", "acknowledge-recovery")
         key = "" if local_only else (config.get("access_key") or os.environ.get("HAPI_ACCESS_KEY")
                                      or getpass.getpass("HAPI access key (hidden): "))
-        client = HapiClient(config["hub_url"], key)
+        client = HapiClient(config["hub_url"], key, delivery_mode=config.get("delivery_mode", "queue"))
         stage = f"executing '{args.command}'"
         if args.command == "sessions":
             for session in client.sessions():

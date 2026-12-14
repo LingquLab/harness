@@ -52,6 +52,25 @@ class HubEndpointTests(unittest.TestCase):
                 self.assertTrue(stalled.closed)
                 self.assertEqual(self.client.opener.open.call_count, len(replies))
 
+    def test_configured_delivery_mode_is_sent_without_queue_fallback(self):
+        for mode in ("queue", "auto", "steer"):
+            with self.subTest(mode=mode):
+                client = HapiClient("https://example.test/", "test-key", delivery_mode=mode)
+                client.token, client.expires = "jwt", float("inf")
+                client.opener = Mock()
+                client.opener.open.side_effect = [
+                    urllib.error.HTTPError("https://example.test/api/sessions/blue/messages",
+                                           409, "delivery rejected", {}, None),
+                    response({"ok": True}),
+                ]
+                with self.assertLogs("cross_zone.hapi", level="WARNING"), self.assertRaises(HapiError):
+                    client.send("blue", "result", "stable-id")
+                self.assertEqual(client.opener.open.call_count, 1)
+                client.send("blue", "result", "stable-id")
+                for call in client.opener.open.call_args_list:
+                    self.assertEqual(json.loads(call.args[0].data),
+                                     {"text": "result", "localId": "stable-id", "deliveryMode": mode})
+
     def test_event_stream_uses_configured_hub(self):
         stream = io.BytesIO(b"data: {}\n\n")
         self.client.opener.open.return_value = stream

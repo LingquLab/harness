@@ -256,6 +256,21 @@ class CliErrorTests(unittest.TestCase):
                                                (loaded["access_key"],)),
                              "bad [REDACTED]")
 
+    def test_delivery_mode_defaults_and_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "config.local.json"
+            path.write_text(json.dumps({"hub_url": "https://example.invalid"}), encoding="utf-8")
+            self.assertEqual(load_config(path)["delivery_mode"], "queue")
+            for mode in ("queue", "auto", "steer", "", "STEER", None, True, [], {}):
+                path.write_text(json.dumps({"hub_url": "https://example.invalid", "delivery_mode": mode}),
+                                encoding="utf-8")
+                with self.subTest(mode=mode):
+                    if mode in ("queue", "auto", "steer"):
+                        self.assertEqual(load_config(path)["delivery_mode"], mode)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "delivery_mode"):
+                            load_config(path)
+
     def test_config_ignores_removed_session_state_and_repository_fields(self):
         with tempfile.TemporaryDirectory() as directory:
             for field in ("session_id", "session_url", "state_dir", "workspace_dir", "key_env",
@@ -287,6 +302,7 @@ class CliErrorTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             value = config(directory)
             value["access_key"] = "test-local-key"
+            value["delivery_mode"] = "steer"
             session_id = "cf40839e-c4a7-4836-b2fb-d87aad740363"
             url = f"https://hapi-jp.kurox.cn/sessions/{session_id}"
             argv = ["bridge", "--session", url, "open"]
@@ -300,7 +316,7 @@ class CliErrorTests(unittest.TestCase):
                 main()
                 self.assertEqual(calls, ["preflight", "bind", "send", "run"])
                 bridge.return_value.close.assert_not_called()
-                client.assert_called_once_with(value["hub_url"], "test-local-key")
+                client.assert_called_once_with(value["hub_url"], "test-local-key", delivery_mode="steer")
                 target, payload, event_id = client.return_value.send.call_args.args
                 self.assertEqual(target, session_id)
                 self.assertTrue(payload.startswith("```json\n"))
