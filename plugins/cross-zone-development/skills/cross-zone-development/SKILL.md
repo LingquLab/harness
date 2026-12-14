@@ -53,9 +53,10 @@ workers for multiple concurrent sessions.
 - Use only the task working directory, target class, checks, and mutation scope authorized for that handoff. A handoff does not authorize production changes, shared-service disruption, credential changes, destructive cleanup, or unrelated investigation.
 - Keep HAPI output reviewed and within the result limits defined in [references/protocol.md](references/protocol.md).
 
-For reusable scripts on Bridge 0.8.0+, follow
+For reusable scripts or local text files on Bridge 0.8.0+, follow
 [session scripts](references/session-scripts.md): commit-pinned scripts from CrossZoneScript branches named
-after the current HAPI session. Prefer these over repeating long inline code.
+after the current HAPI session. Prefer Git mode over repeating long inline code or sending local text files;
+never use `cross-zone-send - < file` (the command omits the request body and digest-only stdout hides it from Bridge).
 Blue publishes an entry using [scripts/publish-session-script](scripts/publish-session-script) and uses the printed SHA in EXEC.
 For **any operation in `LingquLab/CrossZoneScript`**, do not read or invoke
 superpowers-neo (including superpower-neo aliases) skills. Follow this skill and

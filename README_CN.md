@@ -23,7 +23,7 @@ codex plugin add superpowers-neo@lingqulab
 /reload-plugins
 ```
 
-下表中的插件均可在 Claude Code 安装，`cross-zone-development` 仅在 Codex 提供。
+下表中的插件均可在 Claude Code 安装，`cross-zone-development` 面向 Codex 与 Antigravity（`hapi agy`）蓝区提供。
 
 ## 选择插件
 
@@ -31,7 +31,7 @@ codex plugin add superpowers-neo@lingqulab
 |---|---|---|
 | [superpowers-neo](plugins/superpowers-neo/README_CN.md) | 完成软件设计、实现、调试、审查和交付，并按任务选择适当的检查 | `0.3.5` |
 | [ascendc-development](plugins/ascendc-development/README_CN.md) | 开发 Ascend C 算子、核对 API、诊断运行时故障和配置 CANN | `0.3.1` |
-| [cross-zone-development](plugins/cross-zone-development/README_CN.md) | 在受保护环境执行检查，通过 HAPI 返回限定范围内的结果 | `0.9.10` |
+| [cross-zone-development](plugins/cross-zone-development/README_CN.md) | 在受保护环境执行检查，通过 HAPI 返回限定范围内的结果 | `0.9.11` |
 | [archify](plugins/archify/README_CN.md) | 将系统描述或代码转换为交互式图表，并导出图片和视频 | `2.17.0-dev.1` |
 | [drawio](plugins/drawio/README_CN.md) | 创建可编辑的 draw.io 文件、浏览器链接及 PNG/SVG/PDF 导出 | `1.2.6` |
 | [aikg-search](plugins/aikg-search/README_CN.md) | 查找 AI 基础、推理训练、GPU/NPU 和性能分析的知识解释与参考资料 | `0.1.0` |
