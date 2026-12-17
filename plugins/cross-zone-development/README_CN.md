@@ -14,7 +14,7 @@
 <plugin-dir>/start-bridge.sh open <session-url>
 ```
 
-Bridge 从会话网址提取 UUID，并连接配置中的 `hub_url`。蓝区收到绿区 OPEN 后，在同一会话中派发已获授权的任务。不同会话各自启动一个 Bridge。
+Bridge 从会话网址提取 UUID，并优先连接该网址对应的 Hub 地址（仅传 UUID 时回退到配置中的 `hub_url`）。蓝区收到绿区 OPEN 后，在同一会话中派发已获授权的任务。不同会话各自启动一个 Bridge。
 
 安装与日常使用见[中文用户指南](USER_GUIDE_CN.md)。配置、超时、日志、升级与恢复见[操作参考](OPERATIONS_CN.md)，消息格式见[协议参考](skills/cross-zone-development/references/protocol.md)。
 

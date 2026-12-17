@@ -155,7 +155,7 @@ class GitBashLauncherTests(unittest.TestCase):
             env["CAPTURE"] = str(capture)
             env["BRIDGE_LOG_DIR"] = str(root / "logs")
             session_id = "19146292-52a4-4094-9cd5-6086b0c3ec05"
-            session_url = f"https://hapi-jp.kurox.cn/sessions/{session_id}/?view=latest"
+            session_url = f"https://hub.example.test/sessions/{session_id}/?view=latest"
             launcher = Path(__file__).parents[1] / "start-bridge.sh"
             result = subprocess.run(["bash", str(launcher), "open", session_url, str(config_path)],
                                     cwd=root, env=env, capture_output=True, text=True)
@@ -304,7 +304,7 @@ class CliErrorTests(unittest.TestCase):
             value["access_key"] = "test-local-key"
             value["delivery_mode"] = "steer"
             session_id = "cf40839e-c4a7-4836-b2fb-d87aad740363"
-            url = f"https://hapi-jp.kurox.cn/sessions/{session_id}"
+            url = f"https://hub.example.test/sessions/{session_id}"
             argv = ["bridge", "--session", url, "open"]
             with patch("sys.argv", argv), patch("cross_zone.cli.load_config", return_value=value), \
                  patch("cross_zone.cli.preflight", side_effect=lambda cfg: calls.append("preflight")), \
@@ -316,7 +316,8 @@ class CliErrorTests(unittest.TestCase):
                 main()
                 self.assertEqual(calls, ["preflight", "bind", "send", "run"])
                 bridge.return_value.close.assert_not_called()
-                client.assert_called_once_with(value["hub_url"], "test-local-key", delivery_mode="steer")
+                self.assertEqual(value["hub_url"], "https://hub.example.test/")
+                client.assert_called_once_with("https://hub.example.test/", "test-local-key", delivery_mode="steer")
                 target, payload, event_id = client.return_value.send.call_args.args
                 self.assertEqual(target, session_id)
                 self.assertTrue(payload.startswith("```json\n"))
@@ -337,13 +338,29 @@ class CliErrorTests(unittest.TestCase):
 
     def test_command_line_session_derives_isolated_state(self):
         with tempfile.TemporaryDirectory() as directory:
-            value = {}
+            value = {"hub_url": "http://config-hub.example.test/"}
             config_path = Path(directory) / "config.local.json"
             session_id = "19146292-52a4-4094-9cd5-6086b0c3ec05"
             self.assertEqual(select_session(value, config_path, session_id), session_id)
+            self.assertEqual(value["hub_url"], "http://config-hub.example.test/")
             self.assertEqual(Path(value["state_dir"]), Path(directory) / ".state" / session_id)
+
+            cases = [
+                (f"https://hub.example.test/sessions/{session_id}", "https://hub.example.test/"),
+                (f"https://hub.example.test:8443/prefix/sessions/{session_id}/?tab=1#top",
+                 "https://hub.example.test:8443/prefix/"),
+            ]
+            for session_url, expected_hub in cases:
+                with self.subTest(session_url=session_url):
+                    cfg = {"hub_url": "http://config-hub.example.test/"}
+                    self.assertEqual(select_session(cfg, config_path, session_url), session_id)
+                    self.assertEqual(cfg["hub_url"], expected_hub)
+                    self.assertEqual(Path(cfg["state_dir"]), Path(directory) / ".state" / session_id)
+
             with self.assertRaisesRegex(ValueError, "complete HAPI session UUID"):
                 select_session({}, config_path, "not-a-session")
+            with self.assertRaisesRegex(ValueError, "without credentials"):
+                select_session({}, config_path, f"https://user:pass@hub.example.test/sessions/{session_id}")
 
 class ProtocolTests(unittest.TestCase):
     def test_readable_and_legacy_task_formats_are_accepted(self):
@@ -1244,6 +1261,8 @@ class HttpTests(unittest.TestCase):
         self.user_agents = []
         self.auth_count = 0
         self.fail_token_once = False
+        self.proxy_warning_active = False
+        self.proxy_warning_checked = False
         self.backend = FakeClient()
         self.posted = []
         owner = self
@@ -1256,6 +1275,38 @@ class HttpTests(unittest.TestCase):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 owner.requests.append((self.path, self.headers.get("Authorization"), json.loads(body) if body else None))
                 owner.user_agents.append(self.headers.get("User-Agent"))
+                if self.path.startswith("/proxycontrolwarn/httpwarning_3318.html"):
+                    html = (
+                        '<!doctype html><html><body>'
+                        '<input id="sessionid" style="display:none" value="3156537e9ea0d59828cbb051159e1df5">'
+                        '<input id="pid" style="display:none" value="3318">'
+                        '<input id="uid" style="display:none" value="0">'
+                        '<a class="button" id="continueBtn">接受风险并访问</a>'
+                        '</body></html>'
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(html)
+                    return
+                if self.path.startswith("/proxycontrolwarn/check?"):
+                    owner.proxy_warning_active = False
+                    owner.proxy_warning_checked = True
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if owner.proxy_warning_active and self.path.startswith("/hapi/api/"):
+                    import base64
+                    ori = base64.b64encode(f"http://127.0.0.1:{owner.server.server_port}{self.path}".encode()).decode()
+                    self.send_response(302)
+                    self.send_header("Server", "netentsec")
+                    self.send_header(
+                        "Location",
+                        f"http://127.0.0.1:{owner.server.server_port}/proxycontrolwarn/httpwarning_3318.html?ori_url={ori}&uid=0",
+                    )
+                    self.end_headers()
+                    return
                 if self.path == "/hapi/api/auth":
                     owner.auth_count += 1
                     self.send_json(200, {"token": "jwt-" + str(owner.auth_count)})
@@ -1322,6 +1373,15 @@ class HttpTests(unittest.TestCase):
         with self.assertRaises(HapiError):
             self.client.request("redirect")
         self.assertFalse(any(r[0] == "/must-not-follow" for r in self.requests))
+
+    def test_proxy_warning_auto_confirms_over_http(self):
+        self.proxy_warning_active = True
+        sessions = self.client.sessions()
+        self.assertTrue(self.proxy_warning_checked)
+        self.assertEqual(sessions[0]["id"], "blue")
+        warn_reqs = [r for r in self.requests if r[0].startswith("/proxycontrolwarn/")]
+        self.assertEqual(len(warn_reqs), 2)
+        self.assertTrue(all(auth is None and body is None for _, auth, body in warn_reqs))
 
     def test_sse_wakeup_header_auth(self):
         wake, stop = threading.Event(), threading.Event()

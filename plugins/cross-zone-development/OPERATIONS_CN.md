@@ -13,7 +13,7 @@ Bridge 的 HTTP 请求（HAPI REST/SSE 和 EXEC 审查 API）统一携带
 在 ESA 或访问日志中匹配 `CrossZoneBridge/` 前缀即可跨版本统计 Bridge 流量，
 版本号会随已安装插件自动更新。
 
-HAPI REST 和 SSE 都使用配置的 `hub_url`。会话网址只用于提取 UUID。
+命令行传入完整会话网址时，HAPI REST 和 SSE 优先使用该网址中的 Hub 地址；仅传入 UUID 时使用配置的 `hub_url`。
 
 审核失败时，Bridge 在回退到直接回传之前记录错误类别，包括 HTTP 状态、连接或读取失败、响应校验阶段。API 响应正文和凭据留在本地进程内。
 
@@ -21,7 +21,7 @@ HAPI REST 和 SSE 都使用配置的 `hub_url`。会话网址只用于提取 UUI
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 0.9.11。对比 `Worker finished` 与 `Worker collect` 的时间，
+当前 Bridge 版本号为 1.0.0。对比 `Worker finished` 与 `Worker collect` 的时间，
 可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers` 和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。

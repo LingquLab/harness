@@ -43,16 +43,22 @@ def error_hint(exc):
 
 
 def select_session(config, config_path, value):
+    hub_url = None
     if value and "://" in value:
         url = urlsplit(value)
         match = re.search(r"/sessions/([0-9a-fA-F-]{36})/?$", url.path)
-        if url.scheme not in ("http", "https") or not url.hostname or match is None:
-            raise ValueError("Expected an HTTP(S) session URL ending in /sessions/<UUID>")
+        if (url.scheme not in ("http", "https") or not url.hostname
+                or url.username or url.password or match is None):
+            raise ValueError("Expected an HTTP(S) session URL ending in /sessions/<UUID> without credentials")
+        prefix = url.path[:match.start()]
+        hub_url = f"{url.scheme}://{url.netloc}{prefix}".rstrip("/") + "/"
         value = match[1]
     try:
         session_id = str(uuid.UUID(value or ""))
     except (ValueError, AttributeError):
         raise ValueError("--session must be a complete HAPI session UUID or session URL") from None
+    if hub_url is not None:
+        config["hub_url"] = hub_url
     config["session_id"] = session_id
     config["state_dir"] = str(Path(config_path).resolve().parent / ".state" / session_id)
     return session_id

@@ -64,14 +64,14 @@ Bridge 启动前仍会检查配置的 CLI 是否可用。普通 TASK 使用该 C
 只有 `ai_review=true` 的 EXEC 才调用 `exec_review` 接口，接口必须获准接收绿区原始执行证据。
 
 `config.local.json` 只保存在绿区本机，不提交到仓库，也不粘贴到蓝区会话。
-会话、workspace 和状态目录由启动命令确定。Bridge 从会话网址提取 UUID，请求发往配置中的 `hub_url`。
+会话、workspace 和状态目录由启动命令确定。命令行传入完整会话网址时，Bridge 从中提取 UUID 并优先连接该网址对应的 Hub 地址；仅传 UUID 时发往配置中的 `hub_url`。
 
 ## 打开蓝区会话
 
 在绿区切换到授权的任务工作目录，将蓝区 HAPI 会话网址直接传给 `open`。
 
 ```bash
-bash /c/tools/cross-zone-development/start-bridge.sh open https://hapi-jp.kurox.cn/sessions/cf40839e-c4a7-4836-b2fb-d87aad740363
+bash /c/tools/cross-zone-development/start-bridge.sh open https://hub.example.test/sessions/cf40839e-c4a7-4836-b2fb-d87aad740363
 ```
 
 也可传入完整的会话 UUID，并在末尾追加配置文件路径。绿区 Bridge 完成启动检查后，在指定会话发送 OPEN。蓝区核对会话和 Bridge 版本，然后派发已获授权且待执行的任务。需要同时服务多个会话时，为每个会话分别启动一个 Bridge。

@@ -14,7 +14,7 @@ Bridge HTTP requests (HAPI REST/SSE and the EXEC review API) use
 Match the `CrossZoneBridge/` prefix in ESA/access logs to count Bridge traffic
 across releases. The version follows the installed plugin automatically.
 
-HAPI REST and SSE use the configured `hub_url`. The session URL supplies the UUID only.
+When a full session URL is passed on the command line, HAPI REST and SSE use the Hub base URL from that session URL; otherwise they use the configured `hub_url`.
 
 Review failures log a safe category (HTTP status, connection/read failure, or response validation stage) before direct fallback. No API response body or credentials are logged. A successful fallback does not establish that AI review succeeded.
 
@@ -22,7 +22,7 @@ Review failures log a safe category (HTTP status, connection/read failure, or re
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 0.9.11. Compare `Worker finished` with `Worker collect` to
+even without debug mode. The Bridge version is 1.0.0. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.
