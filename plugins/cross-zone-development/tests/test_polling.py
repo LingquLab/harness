@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import threading
 import unittest
+import urllib.error
 from unittest.mock import Mock, patch
 
 from cross_zone.controller import Bridge
@@ -101,6 +102,46 @@ class BridgeLoopTests(unittest.TestCase):
             first, retry = [call.args[0] for call in client.opener.open.call_args_list]
             self.assertEqual(first.data, retry.data)
             self.assertIn("Outbound messages retained for retry", "\n".join(logs.output))
+
+    def test_transient_poll_url_errors_warn_only_at_three_consecutive_failures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cfg = config(directory)
+            cfg.update(poll_seconds=5, sse=False)
+            client = HapiClient(cfg["hub_url"], "fixture-key")
+            client.token, client.expires = "jwt", float("inf")
+            healthy_page = io.BytesIO(
+                b'{"messages": [], "page": {"epoch": 1, "direction": "after", "hasMore": false, '
+                b'"nextAfterAt": 10, "nextAfterSeq": 1, "snapshotHeadAt": 10, "snapshotHeadSeq": 1}}'
+            )
+            client.opener.open = Mock(
+                side_effect=[
+                    io.BytesIO(b'{"messages": [], "page": {"epoch": 1, "snapshotHeadAt": 10, "snapshotHeadSeq": 1}}'),
+                    urllib.error.URLError("transient-1"),
+                    urllib.error.URLError("transient-2"),
+                    urllib.error.URLError("transient-3"),
+                    healthy_page,
+                    urllib.error.URLError("transient-after-recovery"),
+                ]
+            )
+            bridge = Bridge(cfg, client)
+            bridge.bind()
+            clock = [0]
+
+            def wait(timeout):
+                clock[0] += max(timeout, 5)
+                if client.opener.open.call_count >= 6:
+                    bridge.stop.set()
+
+            with patch("cross_zone.controller.time.monotonic", side_effect=lambda: clock[0]), \
+                    patch.object(bridge.wake, "wait", side_effect=wait), \
+                    self.assertLogs("cross_zone", level="DEBUG") as logs:
+                bridge.run()
+            warnings = [line for line in logs.output if line.startswith("WARNING:")]
+            self.assertEqual(len(warnings), 2)
+            self.assertTrue(any("consecutive_failures=3" in line for line in warnings))
+            self.assertTrue(any("Hub unavailable; retrying" in line for line in warnings))
+            debugs = [line for line in logs.output if line.startswith("DEBUG:") and "Hub unavailable; retrying" in line]
+            self.assertEqual(len(debugs), 3)
 
     def test_incompatible_pagination_reopens_without_replaying_or_dropping_tasks(self):
         for problem in ("missing-page", "wrong-direction", "stalled-cursor"):

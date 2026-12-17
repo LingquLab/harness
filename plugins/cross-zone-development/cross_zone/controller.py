@@ -11,7 +11,7 @@ from .agent import CodeAgentCLI, agent_failure
 from .egress import failure_detail, review
 from .execution import DirectExecutor
 from .reviewer import OpenAIReviewer
-from .hapi import HapiError
+from .hapi import TRANSIENT_FAILURE_WARN_THRESHOLD, HapiError
 from .protocol import ProtocolError, assistant_texts, canonical, fingerprint, format_rejection, open_event, parse, wire
 from .scheduling import SessionSync
 from .store import Store
@@ -390,7 +390,14 @@ class Bridge:
                     except CursorReset as exc:
                         LOG.warning("Hub snapshot is incompatible; will retry reopening (%s)", exc)
                     except HapiError as exc:
-                        LOG.warning("Hub unavailable; retrying (%s)", exc)
+                        log = (
+                            LOG.debug
+                            if exc.status is None
+                            and exc.consecutive_failures is not None
+                            and exc.consecutive_failures < TRANSIENT_FAILURE_WARN_THRESHOLD
+                            else LOG.warning
+                        )
+                        log("Hub unavailable; retrying (%s)", exc)
                 self.work()
                 try:
                     self.flush()
