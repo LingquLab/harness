@@ -10,7 +10,7 @@ Connect to every worker of a Huawei Cloud ModelArts multi-node training job usin
 ## Core Workflow
 
 1. **Parse pasted job details** with [scripts/modelarts_workers.py](scripts/modelarts_workers.py):
-   - Extract `ssh://<user>@<host>:<port>` (entry gateway, usually `worker-0`), key pair name (e.g., `密钥对public_huabei3_fp8`), and all `worker-<idx>: <ip>` entries.
+   - Extract `ssh://<user>@<host>:<port>` (entry gateway, usually `worker-0`), key pair name (e.g., `密钥对example_keypair`), and all `worker-<idx>: <ip>` entries.
    - Determine the total **worker count** automatically from the parsed `worker-*` list, cross-checked against `实例数` when present. If the pasted text omits worker IPs, fall back to `VC_WORKER_NUM` / `MA_NUM_HOSTS` and `VC_WORKER_HOSTS` DNS resolution inside the entry node.
 2. **Locate the matching private key** on the SSH client host (e.g., `~/.ssh/<key_name>*.pem`, excluding `.pub`). Never print or export private key contents.
 3. **Discover per-worker `sshd` ports** from inside the entry node:
