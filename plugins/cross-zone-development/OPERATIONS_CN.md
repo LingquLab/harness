@@ -13,7 +13,7 @@ Bridge 的 HTTP 请求（HAPI REST/SSE 和 EXEC 审查 API）统一携带
 在 ESA 或访问日志中匹配 `CrossZoneBridge/` 前缀即可跨版本统计 Bridge 流量，
 版本号会随已安装插件自动更新。
 
-HAPI REST 和 SSE 都使用配置的 `hub_url`。会话网址只用于提取 UUID。
+命令行传入完整会话网址时，HAPI REST 和 SSE 优先使用该网址中的 Hub 地址；仅传入 UUID 时使用配置的 `hub_url`。
 
 审核失败时，Bridge 在回退到直接回传之前记录错误类别，包括 HTTP 状态、连接或读取失败、响应校验阶段。API 响应正文和凭据留在本地进程内。
 

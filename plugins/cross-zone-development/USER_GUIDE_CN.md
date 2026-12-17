@@ -64,7 +64,7 @@ Bridge 启动前仍会检查配置的 CLI 是否可用。普通 TASK 使用该 C
 只有 `ai_review=true` 的 EXEC 才调用 `exec_review` 接口，接口必须获准接收绿区原始执行证据。
 
 `config.local.json` 只保存在绿区本机，不提交到仓库，也不粘贴到蓝区会话。
-会话、workspace 和状态目录由启动命令确定。Bridge 从会话网址提取 UUID，请求发往配置中的 `hub_url`。
+会话、workspace 和状态目录由启动命令确定。命令行传入完整会话网址时，Bridge 从中提取 UUID 并优先连接该网址对应的 Hub 地址；仅传 UUID 时发往配置中的 `hub_url`。
 
 ## 打开蓝区会话
 

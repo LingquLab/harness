@@ -4,8 +4,9 @@
 
 The operator changes to the authorized task workspace and runs
 `<plugin-dir>/start-bridge.sh open <session-url>` from Git
-Bash. Paste the full HAPI session URL or supply its UUID. The URL supplies the
-session UUID. The bridge connects to the configured `hub_url`. The session and
+Bash. Paste the full HAPI session URL or supply its UUID. When a full session URL
+is supplied, the bridge uses its Hub base URL and session UUID; otherwise it
+connects to the configured `hub_url`. The session and
 workspace are runtime inputs, not configuration. Before
 sending anything, the bridge validates the launch workspace, CLI, and
 required configuration.

@@ -14,7 +14,7 @@ From the approved green task workspace, start the Bridge:
 <plugin-dir>/start-bridge.sh open <session-url>
 ```
 
-The Bridge takes the UUID from the session URL and connects to the configured HAPI Hub. After green sends OPEN, the blue agent dispatches authorized work in that session. Start one Bridge per session.
+The Bridge takes the UUID and Hub base URL from the session URL (falling back to the configured `hub_url` when given a bare UUID). After green sends OPEN, the blue agent dispatches authorized work in that session. Start one Bridge per session.
 
 The [Chinese user guide](USER_GUIDE_CN.md) covers setup and daily use. See [operation details](OPERATIONS.md) for configuration, timeouts, logs, upgrades and recovery, or the [protocol reference](skills/cross-zone-development/references/protocol.md) for message formats.
 

@@ -14,7 +14,7 @@ Bridge HTTP requests (HAPI REST/SSE and the EXEC review API) use
 Match the `CrossZoneBridge/` prefix in ESA/access logs to count Bridge traffic
 across releases. The version follows the installed plugin automatically.
 
-HAPI REST and SSE use the configured `hub_url`. The session URL supplies the UUID only.
+When a full session URL is passed on the command line, HAPI REST and SSE use the Hub base URL from that session URL; otherwise they use the configured `hub_url`.
 
 Review failures log a safe category (HTTP status, connection/read failure, or response validation stage) before direct fallback. No API response body or credentials are logged. A successful fallback does not establish that AI review succeeded.
 
