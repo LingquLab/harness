@@ -15,6 +15,7 @@ import urllib.request
 from . import USER_AGENT
 
 LOG = logging.getLogger(__name__)
+TRANSIENT_FAILURE_WARN_THRESHOLD = 3
 _REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 _PROXY_WARNING_PREFIX = "/proxycontrolwarn/"
 _PROXY_WARNING_CHECK_PATH = "/proxycontrolwarn/check"
@@ -23,8 +24,9 @@ _PROXY_WARNING_CHECK_LIMIT = 64 * 1024
 
 
 class HapiError(RuntimeError):
-    def __init__(self, status=None):
+    def __init__(self, status=None, *, consecutive_failures=None):
         self.status = status
+        self.consecutive_failures = consecutive_failures
         super().__init__(f"HAPI HTTP {status}" if status else "HAPI connection/protocol failure")
 
 
@@ -175,6 +177,8 @@ class HapiClient:
         self.token = None
         self.expires = 0
         self.auth_lock = threading.Lock()
+        self.url_error_lock = threading.Lock()
+        self.consecutive_url_errors = {}
         self.proxy_warning_lock = threading.Lock()
         self._proxy_warning_confirmed_at = 0.0
         self.opener = urllib.request.build_opener(NoRedirect())
@@ -248,6 +252,8 @@ class HapiClient:
                       effective_timeout, threading.current_thread().name)
             try:
                 response = self.opener.open(request, timeout=effective_timeout)
+                with self.url_error_lock:
+                    self.consecutive_url_errors.pop(route, None)
                 LOG.debug("HTTP headers trace=%s response=%s elapsed_ms=%.1f", trace, id(response),
                           (time.monotonic() - started) * 1000)
                 return response
@@ -255,6 +261,8 @@ class HapiClient:
                 status = exc.code
                 location = _header_value(exc.headers, "Location")
                 exc.close()
+                with self.url_error_lock:
+                    self.consecutive_url_errors.pop(route, None)
                 if (
                     attempt == 0
                     and status in _REDIRECT_STATUSES
@@ -267,10 +275,14 @@ class HapiClient:
                             (time.monotonic() - started) * 1000)
                 raise HapiError(status) from None
             except (OSError, urllib.error.URLError) as exc:
-                LOG.warning("HTTP failed trace=%s host=%s method=%s route=%s error=%s elapsed_ms=%.1f",
-                            trace, host, method, route, type(exc).__name__,
-                            (time.monotonic() - started) * 1000)
-                raise HapiError() from None
+                with self.url_error_lock:
+                    streak = self.consecutive_url_errors.get(route, 0) + 1
+                    self.consecutive_url_errors[route] = streak
+                log = LOG.warning if streak >= TRANSIENT_FAILURE_WARN_THRESHOLD else LOG.debug
+                log("HTTP failed trace=%s host=%s method=%s route=%s error=%s consecutive_failures=%s elapsed_ms=%.1f",
+                    trace, host, method, route, type(exc).__name__, streak,
+                    (time.monotonic() - started) * 1000)
+                raise HapiError(consecutive_failures=streak) from None
         raise HapiError()
 
     @staticmethod

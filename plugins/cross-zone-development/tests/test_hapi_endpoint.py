@@ -98,17 +98,45 @@ class HubEndpointTests(unittest.TestCase):
         self.assertEqual(self.client.opener.open.call_args.kwargs["timeout"], 30)
 
     def test_failure_does_not_switch_hosts(self):
-        for error, status in ((urllib.error.URLError("unreachable"), None),
-                              (urllib.error.HTTPError("https://hapi.kurox.cn/api/auth",
-                                                      530, "unavailable", {}, None), 530)):
+        for error, status, level in (
+            (urllib.error.URLError("unreachable"), None, "DEBUG"),
+            (urllib.error.HTTPError("https://hapi.kurox.cn/api/auth", 530, "unavailable", {}, None), 530, "WARNING"),
+        ):
             with self.subTest(status=status):
                 self.client.opener.open.reset_mock()
                 self.client.opener.open.side_effect = error
-                with self.assertLogs("cross_zone.hapi", level="WARNING") as captured, self.assertRaises(HapiError) as raised:
+                with self.assertLogs("cross_zone.hapi", level=level) as captured, self.assertRaises(HapiError) as raised:
                     self.client.authenticate()
                 self.assertIn("host=hapi.kurox.cn", "\n".join(captured.output))
                 self.assertEqual(raised.exception.status, status)
                 self.assertEqual(self.urls(), ["https://hapi.kurox.cn/api/auth"])
+
+    def test_url_error_warns_only_after_three_consecutive_failures_and_resets_on_recovery(self):
+        self.client.token, self.client.expires = "jwt", float("inf")
+        self.client.opener.open.side_effect = [
+            urllib.error.URLError("transient-1"),
+            urllib.error.URLError("transient-2"),
+            urllib.error.URLError("transient-3"),
+            response({"messages": []}),
+            urllib.error.URLError("transient-after-recovery"),
+        ]
+        for expected_streak in (1, 2):
+            with self.assertLogs("cross_zone.hapi", level="DEBUG") as captured, self.assertRaises(HapiError) as raised:
+                self.client.messages("blue", limit=1)
+            self.assertEqual(raised.exception.consecutive_failures, expected_streak)
+            self.assertFalse([line for line in captured.output if line.startswith("WARNING:")])
+            self.assertTrue(any(f"consecutive_failures={expected_streak}" in line for line in captured.output))
+
+        with self.assertLogs("cross_zone.hapi", level="WARNING") as captured, self.assertRaises(HapiError) as raised:
+            self.client.messages("blue", limit=1)
+        self.assertEqual(raised.exception.consecutive_failures, 3)
+        self.assertIn("consecutive_failures=3", "\n".join(captured.output))
+
+        self.assertEqual(self.client.messages("blue", limit=1), {"messages": []})
+        with self.assertLogs("cross_zone.hapi", level="DEBUG") as captured, self.assertRaises(HapiError) as raised:
+            self.client.messages("blue", limit=1)
+        self.assertEqual(raised.exception.consecutive_failures, 1)
+        self.assertFalse([line for line in captured.output if line.startswith("WARNING:")])
 
     def test_debug_timings_do_not_log_credentials_or_bodies(self):
         self.client.opener.open.side_effect = [response({"token": "private-response-token"}),
