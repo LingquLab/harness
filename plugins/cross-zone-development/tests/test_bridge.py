@@ -155,7 +155,7 @@ class GitBashLauncherTests(unittest.TestCase):
             env["CAPTURE"] = str(capture)
             env["BRIDGE_LOG_DIR"] = str(root / "logs")
             session_id = "19146292-52a4-4094-9cd5-6086b0c3ec05"
-            session_url = f"https://hapi-jp.kurox.cn/sessions/{session_id}/?view=latest"
+            session_url = f"https://hub.example.test/sessions/{session_id}/?view=latest"
             launcher = Path(__file__).parents[1] / "start-bridge.sh"
             result = subprocess.run(["bash", str(launcher), "open", session_url, str(config_path)],
                                     cwd=root, env=env, capture_output=True, text=True)
@@ -304,7 +304,7 @@ class CliErrorTests(unittest.TestCase):
             value["access_key"] = "test-local-key"
             value["delivery_mode"] = "steer"
             session_id = "cf40839e-c4a7-4836-b2fb-d87aad740363"
-            url = f"https://hapi-jp.kurox.cn/sessions/{session_id}"
+            url = f"https://hub.example.test/sessions/{session_id}"
             argv = ["bridge", "--session", url, "open"]
             with patch("sys.argv", argv), patch("cross_zone.cli.load_config", return_value=value), \
                  patch("cross_zone.cli.preflight", side_effect=lambda cfg: calls.append("preflight")), \
@@ -316,8 +316,8 @@ class CliErrorTests(unittest.TestCase):
                 main()
                 self.assertEqual(calls, ["preflight", "bind", "send", "run"])
                 bridge.return_value.close.assert_not_called()
-                self.assertEqual(value["hub_url"], "https://hapi-jp.kurox.cn/")
-                client.assert_called_once_with("https://hapi-jp.kurox.cn/", "test-local-key", delivery_mode="steer")
+                self.assertEqual(value["hub_url"], "https://hub.example.test/")
+                client.assert_called_once_with("https://hub.example.test/", "test-local-key", delivery_mode="steer")
                 target, payload, event_id = client.return_value.send.call_args.args
                 self.assertEqual(target, session_id)
                 self.assertTrue(payload.startswith("```json\n"))
@@ -338,21 +338,21 @@ class CliErrorTests(unittest.TestCase):
 
     def test_command_line_session_derives_isolated_state(self):
         with tempfile.TemporaryDirectory() as directory:
-            value = {"hub_url": "http://sub.kurox.cn/"}
+            value = {"hub_url": "http://config-hub.example.test/"}
             config_path = Path(directory) / "config.local.json"
             session_id = "19146292-52a4-4094-9cd5-6086b0c3ec05"
             self.assertEqual(select_session(value, config_path, session_id), session_id)
-            self.assertEqual(value["hub_url"], "http://sub.kurox.cn/")
+            self.assertEqual(value["hub_url"], "http://config-hub.example.test/")
             self.assertEqual(Path(value["state_dir"]), Path(directory) / ".state" / session_id)
 
             cases = [
-                (f"https://hapi-jp.kurox.cn/sessions/{session_id}", "https://hapi-jp.kurox.cn/"),
-                (f"https://hapi-jp.kurox.cn:8443/prefix/sessions/{session_id}/?tab=1#top",
-                 "https://hapi-jp.kurox.cn:8443/prefix/"),
+                (f"https://hub.example.test/sessions/{session_id}", "https://hub.example.test/"),
+                (f"https://hub.example.test:8443/prefix/sessions/{session_id}/?tab=1#top",
+                 "https://hub.example.test:8443/prefix/"),
             ]
             for session_url, expected_hub in cases:
                 with self.subTest(session_url=session_url):
-                    cfg = {"hub_url": "http://sub.kurox.cn/"}
+                    cfg = {"hub_url": "http://config-hub.example.test/"}
                     self.assertEqual(select_session(cfg, config_path, session_url), session_id)
                     self.assertEqual(cfg["hub_url"], expected_hub)
                     self.assertEqual(Path(cfg["state_dir"]), Path(directory) / ".state" / session_id)
@@ -360,7 +360,7 @@ class CliErrorTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "complete HAPI session UUID"):
                 select_session({}, config_path, "not-a-session")
             with self.assertRaisesRegex(ValueError, "without credentials"):
-                select_session({}, config_path, f"https://user:pass@hapi-jp.kurox.cn/sessions/{session_id}")
+                select_session({}, config_path, f"https://user:pass@hub.example.test/sessions/{session_id}")
 
 class ProtocolTests(unittest.TestCase):
     def test_readable_and_legacy_task_formats_are_accepted(self):

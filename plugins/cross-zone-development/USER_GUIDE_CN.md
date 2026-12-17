@@ -71,7 +71,7 @@ Bridge 启动前仍会检查配置的 CLI 是否可用。普通 TASK 使用该 C
 在绿区切换到授权的任务工作目录，将蓝区 HAPI 会话网址直接传给 `open`。
 
 ```bash
-bash /c/tools/cross-zone-development/start-bridge.sh open https://hapi-jp.kurox.cn/sessions/cf40839e-c4a7-4836-b2fb-d87aad740363
+bash /c/tools/cross-zone-development/start-bridge.sh open https://hub.example.test/sessions/cf40839e-c4a7-4836-b2fb-d87aad740363
 ```
 
 也可传入完整的会话 UUID，并在末尾追加配置文件路径。绿区 Bridge 完成启动检查后，在指定会话发送 OPEN。蓝区核对会话和 Bridge 版本，然后派发已获授权且待执行的任务。需要同时服务多个会话时，为每个会话分别启动一个 Bridge。
