@@ -1,0 +1,4 @@
+interface:
+  display_name: "ModelArts Worker SSH"
+  short_description: "Connect to all ModelArts workers from pasted job page text."
+  default_prompt: "Use $modelarts-worker-ssh to parse the pasted ModelArts job details, detect the worker count, and verify SSH access to every worker."

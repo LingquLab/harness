@@ -41,6 +41,11 @@
       "name": "chinese-writing",
       "source": "./plugins/chinese-writing",
       "category": "Productivity"
+    },
+    {
+      "name": "modelarts-worker-ssh",
+      "source": "./plugins/modelarts-worker-ssh",
+      "category": "Developer Tools"
     }
   ]
 }
