@@ -1,14 +1,33 @@
+import base64
 import io
 import json
+import threading
 import unittest
 import urllib.error
 from unittest.mock import Mock
 
-from cross_zone.hapi import HapiClient, HapiError
+from cross_zone import USER_AGENT
+from cross_zone.hapi import HapiClient, HapiError, _build_proxy_warning_check_url
 
 
 def response(value):
     return io.BytesIO(json.dumps(value).encode())
+
+
+def html_response(text):
+    return io.BytesIO(text.encode("utf-8"))
+
+
+WARNING_HTML = """<!doctype html>
+<html>
+<body>
+<input id="sessionid" style="display:none" value="3156537e9ea0d59828cbb051159e1df5">
+<input id="pid" style="display:none" value="3318">
+<input id="uid" style="display:none" value="0">
+<a class="button" id="continueBtn">接受风险并访问</a>
+</body>
+</html>
+"""
 
 
 class HubEndpointTests(unittest.TestCase):
@@ -131,3 +150,177 @@ class HubEndpointTests(unittest.TestCase):
                 client.sessions()
                 self.assertEqual(client.opener.open.call_args.args[0].full_url, expected + "sessions")
                 self.assertEqual(client.base, base + "api/")
+
+    def test_proxy_warning_check_url_matches_hotfix19_vectors(self):
+        cases = [
+            (
+                "http://114.114.114.114:9421/proxycontrolwarn/httpwarning_3318.html"
+                "?ori_url=aHR0cHM6Ly91c2FnZS5saW5ncXVsYWIuY24=&uid=0",
+                "3156537e9ea0d59828cbb051159e1df5",
+                "3318",
+                "0",
+                "cyVGOGU4JTJCJUZDWSVBQyU3QiUxRSVCMyUyOCVGM1olQTklRDQlQkYlMjgxVFMlRjYlM0QlOEUlREYlMDZNeCU5QiVGRXElODQlRkYlMjIlQTUlOUElRDclNUNxJTA4byVGNiVCM0glRjN6QUQlRUZuJTIxVCUyN2olRDUlOUMlN0YuJTAzJUI4JUNGRGFUJUIzOEElMTg3JUM2RSVBNHdWJUNEJTYwJTBCUiVFMSVGNiVENyUzQUFQJTkzJThBJTA5dCVERiU4RSVFNSVFMiU5QkIlOEQlRjQlQTclQjYlMjUlQzAlQ0IlMDYlRDElREUlRUZ2JUZEJUQyJUFCJUIyJUYxRCUxRiVBNiVERCVDQSUxMzYlMDFMJTE3bkMlMTAlRkIlMTYlRTlmJUU3JUMyJUREJUI4JUVCJTkyJUJGJTVD",
+            ),
+            (
+                "http://114.114.114.114:9421/proxycontrolwarn/httpwarning_2970.html"
+                "?ori_url=aHR0cHM6Ly91c2FnZS5saW5ncXVsYWIuY24vYXBpL2F1dGg=&uid=42",
+                "0123456789abcdef0123456789abcdef",
+                "2970",
+                "42",
+                "cyVGOGU4JTJCJUZDWSVBQyU3QiUxRSVCMyUyOCVGM1olQTklRDQlQkYlMjgxVFMlRjYlM0QlOEUlREYlMDZNeCU5QiVGRXElODQlRkYlMjIlQTUlOUElRDclNUNxJTA4byVGNiVCM0glRjN6QUQlRUZuJTIxVCUyN2olRDUlOUMlN0YlMUVVVCVFMyVBQVklRTRfViUyNSU5NCVDMyU5QTklNjAlMjclMjJzJUM4JUJGNCUxMSUyNCVBMyUyOFElMDglMjclRDZVJUI0Z0YlRURwJURCJTNFJUQ5ZiUyNyU3RSVDRCU5QSVBM3JlRCVDNyVFQS0lODglMDMlQjIlQzElQjQlRjduJUQ1JTE4M2IlRTklMEUlM0YlMTIlQTklRTIlRDMlQTIlMTklMUMlRUZWJUREJTAwJUUzJUM2JUYxJUJDJUU3JTlFJUIzK0slOTIlN0RUJUY3JUQyJUNEJUE4JUZCJTgyJUFGJUFFJTFGSiUxMyUxMg==",
+            ),
+        ]
+        for warn_url, sid, pid, uid, expected_token in cases:
+            with self.subTest(pid=pid):
+                self.assertEqual(
+                    _build_proxy_warning_check_url(warn_url, sid, pid, uid),
+                    "http://114.114.114.114:9421/proxycontrolwarn/check?" + expected_token,
+                )
+
+    def test_proxy_warning_redirect_auto_confirms_and_retries_without_leaking_credentials(self):
+        self.client.token = "secret-jwt"
+        self.client.expires = float("inf")
+        ori = base64.b64encode(b"https://hapi.kurox.cn/api/sessions/blue/messages").decode("ascii")
+        warn_url = f"http://114.114.114.114:9421/proxycontrolwarn/httpwarning_3318.html?ori_url={ori}&uid=0"
+        expected_check = _build_proxy_warning_check_url(
+            warn_url, "3156537e9ea0d59828cbb051159e1df5", "3318", "0"
+        )
+        self.client.opener.open.side_effect = [
+            urllib.error.HTTPError(
+                "https://hapi.kurox.cn/api/sessions/blue/messages",
+                302,
+                "Found",
+                {"Location": warn_url, "Server": "netentsec"},
+                None,
+            ),
+            html_response(WARNING_HTML),
+            html_response(""),
+            response({"ok": True}),
+        ]
+        with self.assertLogs("cross_zone.hapi", level="DEBUG") as captured:
+            result = self.client.send("blue", "hello", "evt-1")
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(
+            self.urls(),
+            [
+                "https://hapi.kurox.cn/api/sessions/blue/messages",
+                warn_url,
+                expected_check,
+                "https://hapi.kurox.cn/api/sessions/blue/messages",
+            ],
+        )
+        warn_req = self.client.opener.open.call_args_list[1].args[0]
+        check_req = self.client.opener.open.call_args_list[2].args[0]
+        retry_req = self.client.opener.open.call_args_list[3].args[0]
+        for req in (warn_req, check_req):
+            self.assertEqual(req.get_method(), "GET")
+            self.assertIsNone(req.data)
+            self.assertIsNone(req.get_header("Authorization"))
+            self.assertEqual(req.get_header("User-agent"), USER_AGENT)
+        self.assertEqual(check_req.get_header("Referer"), warn_url)
+        self.assertEqual(retry_req.get_method(), "POST")
+        self.assertEqual(retry_req.get_header("Authorization"), "Bearer secret-jwt")
+        self.assertEqual(
+            json.loads(retry_req.data),
+            {"text": "hello", "localId": "evt-1", "deliveryMode": "queue"},
+        )
+        logs = "\n".join(captured.output)
+        self.assertIn("Proxy risk warning confirmed for host=hapi.kurox.cn", logs)
+        for secret in ("test-key", "secret-jwt", "3156537e9ea0d59828cbb051159e1df5", expected_check.split("?")[1]):
+            self.assertNotIn(secret, logs)
+
+    def test_proxy_warning_ignores_unrelated_or_mismatched_redirects(self):
+        self.client.token = "jwt"
+        self.client.expires = float("inf")
+        other_ori = base64.b64encode(b"https://other.example/api/sessions").decode("ascii")
+        locations = [
+            "https://other.example/login",
+            f"http://114.114.114.114:9421/proxycontrolwarn/httpwarning_3318.html?ori_url={other_ori}&uid=0",
+            "http://114.114.114.114:9421/proxycontrolwarn/httpwarning_3318.html?uid=0",
+            f"http://114.114.114.114:9421/proxycontrolwarn/check?ori_url={base64.b64encode(b'https://hapi.kurox.cn/').decode()}",
+        ]
+        for loc in locations:
+            with self.subTest(location=loc):
+                self.client.opener.open.reset_mock()
+                self.client.opener.open.side_effect = urllib.error.HTTPError(
+                    "https://hapi.kurox.cn/api/sessions", 302, "Found", {"Location": loc}, None
+                )
+                with self.assertLogs("cross_zone.hapi", level="WARNING"), self.assertRaises(HapiError) as raised:
+                    self.client.sessions()
+                self.assertEqual(raised.exception.status, 302)
+                self.assertEqual(self.client.opener.open.call_count, 1)
+
+    def test_proxy_warning_without_continue_button_or_repeated_redirect_stops_safely(self):
+        self.client.token = "jwt"
+        self.client.expires = float("inf")
+        ori = base64.b64encode(b"https://hapi.kurox.cn/api/sessions").decode("ascii")
+        warn_url = f"http://114.114.114.114:9421/proxycontrolwarn/httpwarning_3318.html?ori_url={ori}&uid=0"
+
+        # Hard-block page without continueBtn must not send /check or retry Hub.
+        self.client.opener.open.side_effect = [
+            urllib.error.HTTPError("https://hapi.kurox.cn/api/sessions", 302, "Found", {"Location": warn_url}, None),
+            html_response("<html><body><input id='sessionid' value='abc'><input id='pid' value='1'><input id='uid' value='0'>Blocked</body></html>"),
+        ]
+        with self.assertLogs("cross_zone.hapi", level="WARNING"), self.assertRaises(HapiError) as raised:
+            self.client.sessions()
+        self.assertEqual(raised.exception.status, 302)
+        self.assertEqual(self.urls(), ["https://hapi.kurox.cn/api/sessions", warn_url])
+
+        # Repeated 302 after confirmation must not loop.
+        self.client.opener.open.reset_mock()
+        self.client.opener.open.side_effect = [
+            urllib.error.HTTPError("https://hapi.kurox.cn/api/sessions", 302, "Found", {"Location": warn_url}, None),
+            html_response(WARNING_HTML),
+            html_response(""),
+            urllib.error.HTTPError("https://hapi.kurox.cn/api/sessions", 302, "Found", {"Location": warn_url}, None),
+        ]
+        with self.assertLogs("cross_zone.hapi", level="WARNING"), self.assertRaises(HapiError) as raised:
+            self.client.sessions()
+        self.assertEqual(raised.exception.status, 302)
+        self.assertEqual(self.client.opener.open.call_count, 4)
+
+    def test_proxy_warning_concurrent_redirects_confirm_only_once(self):
+        self.client.token = "jwt"
+        self.client.expires = float("inf")
+        ori = base64.b64encode(b"https://hapi.kurox.cn/api/sessions").decode("ascii")
+        warn_url = f"http://114.114.114.114:9421/proxycontrolwarn/httpwarning_3318.html?ori_url={ori}&uid=0"
+        both_redirected = threading.Barrier(2)
+        confirmed = threading.Event()
+        check_calls = 0
+        lock = threading.Lock()
+
+        def fake_open(req, timeout=None):
+            nonlocal check_calls
+            if req.full_url == "https://hapi.kurox.cn/api/sessions":
+                if not confirmed.is_set():
+                    both_redirected.wait(timeout=5)
+                    raise urllib.error.HTTPError(req.full_url, 302, "Found", {"Location": warn_url}, None)
+                return response({"sessions": [{"id": "ok"}]})
+            if req.full_url == warn_url:
+                return html_response(WARNING_HTML)
+            if "/proxycontrolwarn/check?" in req.full_url:
+                with lock:
+                    check_calls += 1
+                confirmed.set()
+                return html_response("")
+            raise AssertionError(f"Unexpected URL: {req.full_url}")
+
+        self.client.opener.open.side_effect = fake_open
+        results = []
+        errors = []
+
+        def worker():
+            try:
+                results.append(self.client.sessions())
+            except Exception as exc:
+                errors.append(exc)
+
+        t1 = threading.Thread(target=worker)
+        t2 = threading.Thread(target=worker)
+        t1.start()
+        t2.start()
+        t1.join(5)
+        t2.join(5)
+        self.assertEqual(errors, [])
+        self.assertEqual(results, [[{"id": "ok"}], [{"id": "ok"}]])
+        self.assertEqual(check_calls, 1)

@@ -1244,6 +1244,8 @@ class HttpTests(unittest.TestCase):
         self.user_agents = []
         self.auth_count = 0
         self.fail_token_once = False
+        self.proxy_warning_active = False
+        self.proxy_warning_checked = False
         self.backend = FakeClient()
         self.posted = []
         owner = self
@@ -1256,6 +1258,38 @@ class HttpTests(unittest.TestCase):
                 body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
                 owner.requests.append((self.path, self.headers.get("Authorization"), json.loads(body) if body else None))
                 owner.user_agents.append(self.headers.get("User-Agent"))
+                if self.path.startswith("/proxycontrolwarn/httpwarning_3318.html"):
+                    html = (
+                        '<!doctype html><html><body>'
+                        '<input id="sessionid" style="display:none" value="3156537e9ea0d59828cbb051159e1df5">'
+                        '<input id="pid" style="display:none" value="3318">'
+                        '<input id="uid" style="display:none" value="0">'
+                        '<a class="button" id="continueBtn">接受风险并访问</a>'
+                        '</body></html>'
+                    ).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.end_headers()
+                    self.wfile.write(html)
+                    return
+                if self.path.startswith("/proxycontrolwarn/check?"):
+                    owner.proxy_warning_active = False
+                    owner.proxy_warning_checked = True
+                    self.send_response(200)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                if owner.proxy_warning_active and self.path.startswith("/hapi/api/"):
+                    import base64
+                    ori = base64.b64encode(f"http://127.0.0.1:{owner.server.server_port}{self.path}".encode()).decode()
+                    self.send_response(302)
+                    self.send_header("Server", "netentsec")
+                    self.send_header(
+                        "Location",
+                        f"http://127.0.0.1:{owner.server.server_port}/proxycontrolwarn/httpwarning_3318.html?ori_url={ori}&uid=0",
+                    )
+                    self.end_headers()
+                    return
                 if self.path == "/hapi/api/auth":
                     owner.auth_count += 1
                     self.send_json(200, {"token": "jwt-" + str(owner.auth_count)})
@@ -1322,6 +1356,15 @@ class HttpTests(unittest.TestCase):
         with self.assertRaises(HapiError):
             self.client.request("redirect")
         self.assertFalse(any(r[0] == "/must-not-follow" for r in self.requests))
+
+    def test_proxy_warning_auto_confirms_over_http(self):
+        self.proxy_warning_active = True
+        sessions = self.client.sessions()
+        self.assertTrue(self.proxy_warning_checked)
+        self.assertEqual(sessions[0]["id"], "blue")
+        warn_reqs = [r for r in self.requests if r[0].startswith("/proxycontrolwarn/")]
+        self.assertEqual(len(warn_reqs), 2)
+        self.assertTrue(all(auth is None and body is None for _, auth, body in warn_reqs))
 
     def test_sse_wakeup_header_auth(self):
         wake, stop = threading.Event(), threading.Event()
