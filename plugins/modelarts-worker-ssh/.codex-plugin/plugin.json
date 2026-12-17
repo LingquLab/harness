@@ -1,0 +1,33 @@
+{
+  "name": "modelarts-worker-ssh",
+  "version": "0.1.0",
+  "description": "Parse Huawei Cloud ModelArts job page text to detect worker count, discover per-worker sshd ports, and connect or run commands across all workers.",
+  "author": {
+    "name": "LingquLab",
+    "url": "https://github.com/LingquLab"
+  },
+  "homepage": "https://github.com/LingquLab/harness",
+  "repository": "https://github.com/LingquLab/harness",
+  "license": "MIT",
+  "keywords": [
+    "modelarts",
+    "multi-node-ssh",
+    "ascend-cluster"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "ModelArts Worker SSH",
+    "shortDescription": "Auto-discover and SSH all ModelArts workers from job page text.",
+    "longDescription": "Parse pasted Huawei Cloud ModelArts training job details to identify the SSH gateway, key pair, and worker count, automatically discover each worker's dynamic sshd port from worker-0, and verify or run commands across all workers.",
+    "developerName": "LingquLab",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "websiteURL": "https://github.com/LingquLab/harness",
+    "defaultPrompt": [
+      "Use $modelarts-worker-ssh to parse this ModelArts job page and connect to all workers."
+    ]
+  }
+}

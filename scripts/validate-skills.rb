@@ -836,6 +836,25 @@ begin
     raise "#{chinese_writing_name}: scanner tests failed"
   end
 
+  modelarts_ssh_name = "modelarts-worker-ssh"
+  modelarts_ssh_root = File.join(PLUGINS_ROOT, modelarts_ssh_name)
+  modelarts_ssh_manifest, modelarts_ssh_skills = validate_plugin_manifest(modelarts_ssh_root, modelarts_ssh_name)
+  unless modelarts_ssh_manifest["version"] == "0.1.0" && modelarts_ssh_manifest["license"] == "MIT"
+    raise "#{modelarts_ssh_name}: unexpected version or license"
+  end
+  validate_standard_skill(modelarts_ssh_skills, modelarts_ssh_name)
+  validate_relative_markdown_links(modelarts_ssh_root)
+  modelarts_ssh_tests = File.join(ROOT, "tests", modelarts_ssh_name)
+  validate_scenarios(
+    File.join(modelarts_ssh_tests, "scenarios"),
+    ["01-pasted-job-connect.md"],
+    [modelarts_ssh_name],
+    "ModelArts Worker SSH"
+  )
+  unless system("python3", File.join(modelarts_ssh_tests, "test_modelarts_workers.py"))
+    raise "#{modelarts_ssh_name}: unit tests failed"
+  end
+
   drawio_root = File.join(PLUGINS_ROOT, "drawio")
   drawio_manifest, drawio_skills = validate_plugin_manifest(drawio_root, "drawio")
   unless drawio_manifest["version"] == "1.2.6" && drawio_manifest["license"] == "Apache-2.0"
