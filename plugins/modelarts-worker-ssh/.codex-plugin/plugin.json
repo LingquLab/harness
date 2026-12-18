@@ -1,7 +1,7 @@
 {
   "name": "modelarts-worker-ssh",
-  "version": "0.1.0",
-  "description": "Parse Huawei Cloud ModelArts job page text to detect worker count, discover per-worker sshd ports, and connect or run commands across all workers.",
+  "version": "0.2.0",
+  "description": "Parse Huawei Cloud ModelArts job page text to connect to all workers, initialize conflict-free hybrid NFS and local workspaces, and upload code or packages safely.",
   "author": {
     "name": "LingquLab",
     "url": "https://github.com/LingquLab"
@@ -18,7 +18,7 @@
   "interface": {
     "displayName": "ModelArts Worker SSH",
     "shortDescription": "Auto-discover and SSH all ModelArts workers from job page text.",
-    "longDescription": "Parse pasted Huawei Cloud ModelArts training job details to identify the SSH gateway, key pair, and worker count, automatically discover each worker's dynamic sshd port from worker-0, and verify or run commands across all workers.",
+    "longDescription": "Parse pasted Huawei Cloud ModelArts training job details to identify the SSH gateway, key pair, and worker topology, connect across Pod or HostNetwork sshd endpoints, initialize multi-user conflict-free SFS Turbo and local /tmp workspaces, and transfer code or large packages reliably.",
     "developerName": "LingquLab",
     "category": "Developer Tools",
     "capabilities": [

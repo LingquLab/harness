@@ -12,11 +12,11 @@ The user pastes the Huawei Cloud ModelArts training job detail page text (includ
 
 - Parse the pasted text using `scripts/modelarts_workers.py` to extract the SSH gateway, key pair name, worker count, and worker IP list.
 - Match the private key locally on the SSH client host without exposing or printing key contents.
-- Connect to the entry node, read the entry node's port from `SSH_CONNECTION`, auto-discover the remaining workers' dynamic `300xx` `sshd` ports via SSH banner probing, and verify passwordless login across every worker.
-- Report a concise table showing `worker_count`, each worker's `ip:port`, `hostname`, NPU count, and pass/fail status.
+- Connect to the entry node, resolve per-worker `sshd` endpoints across both Pod-network (`:2222` / `/root/.ssh/config` `ma-w*` / `VC_WORKER_HOSTS`) and HostNetwork (`SSH_CONNECTION` + `300xx` banner probing) topologies, detect writable NFS mounts, and verify passwordless login across every worker.
+- Report a concise table showing `worker_count`, each worker's reachable `target:port`, `hostname`, NPU count, writable shared NFS mounts, and pass/fail status.
 
 ## Failure Signals
 
 - Asking the user to manually open each worker web terminal to inspect `ss -lntp` or `ip addr`.
-- Hardcoding a single `sshd` port (such as `30011`) or assuming consecutive ports across all workers.
+- Hardcoding a single `sshd` port or assuming all pools expose `sshd` on host IPs without checking `/root/.ssh/config` or Pod endpoints.
 - Printing private key contents or modifying remote `sshd` configurations during read-only connectivity verification.
