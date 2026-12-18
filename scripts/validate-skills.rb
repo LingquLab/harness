@@ -839,7 +839,7 @@ begin
   modelarts_ssh_name = "modelarts-worker-ssh"
   modelarts_ssh_root = File.join(PLUGINS_ROOT, modelarts_ssh_name)
   modelarts_ssh_manifest, modelarts_ssh_skills = validate_plugin_manifest(modelarts_ssh_root, modelarts_ssh_name)
-  unless modelarts_ssh_manifest["version"] == "0.1.0" && modelarts_ssh_manifest["license"] == "MIT"
+  unless modelarts_ssh_manifest["version"] == "0.2.0" && modelarts_ssh_manifest["license"] == "MIT"
     raise "#{modelarts_ssh_name}: unexpected version or license"
   end
   validate_standard_skill(modelarts_ssh_skills, modelarts_ssh_name)
@@ -847,7 +847,7 @@ begin
   modelarts_ssh_tests = File.join(ROOT, "tests", modelarts_ssh_name)
   validate_scenarios(
     File.join(modelarts_ssh_tests, "scenarios"),
-    ["01-pasted-job-connect.md"],
+    ["01-pasted-job-connect.md", "02-hybrid-storage-and-transfer.md"],
     [modelarts_ssh_name],
     "ModelArts Worker SSH"
   )
