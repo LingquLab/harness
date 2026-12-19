@@ -310,3 +310,39 @@ class CommandSendTests(unittest.TestCase):
             "type": "codex", "data": {"type": "message", "message": settled, "id": "stream-1"}
         }}}
         self.assertEqual([parse(t) for t in assistant_texts(settled_row)], [event])
+
+    def test_file_mode_rejects_oversized_stdout_envelope(self):
+        big_exec = {
+            "protocol": "cross-zone/v3",
+            "type": "EXEC",
+            "event_id": "blue-big-1",
+            "task_id": "big-task",
+            "iteration": 1,
+            "execution": {"interpreter": "python", "script": "x = '" + ("a" * 9500) + "'"},
+            "execution_timeout_seconds": 60,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            req = Path(tmp) / "big.json"
+            req.write_text(json.dumps(big_exec), encoding="utf-8")
+            stderr = io.StringIO()
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("CROSS_ZONE_SEND_MAX_BYTES", None)
+                with patch("sys.argv", ["cross-zone-send", str(req)]), contextlib.redirect_stderr(stderr):
+                    with self.assertRaises(SystemExit) as cm:
+                        main()
+            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("exceeding the safe limit of 9216 bytes", stderr.getvalue())
+
+            # Inline heredoc stdin mode prints only a short digest receipt, so it is allowed.
+            stdout = io.StringIO()
+            with patch("sys.argv", ["cross-zone-send", "-"]), patch("sys.stdin", io.StringIO(json.dumps(big_exec))):
+                with contextlib.redirect_stdout(stdout):
+                    main()
+            self.assertRegex(stdout.getvalue(), r"^validated [0-9a-f]{64}\n$")
+
+            # Explicit override via CROSS_ZONE_SEND_MAX_BYTES allows larger file-mode envelopes.
+            stdout = io.StringIO()
+            with patch.dict(os.environ, {"CROSS_ZONE_SEND_MAX_BYTES": "20000"}):
+                with patch("sys.argv", ["cross-zone-send", str(req)]), contextlib.redirect_stdout(stdout):
+                    main()
+            self.assertEqual(parse(stdout.getvalue()), big_exec)

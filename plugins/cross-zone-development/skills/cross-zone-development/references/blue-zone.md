@@ -71,7 +71,12 @@ write the JSON object to a blue-local file with a simple path (letters, digits,
 underscore, dot, slash or hyphen) and run `cross-zone-send /absolute/path/request.json`
 directly as its own shell command (never `- < request.json`), or on Bridge 0.9.3+
 write it with `cat > /absolute/path/request.json <<'EOF'`, `EOF` on its own line,
-and `cross-zone-send /absolute/path/request.json` on the next line. Versions
+and `cross-zone-send /absolute/path/request.json` on the next line.
+In file-path mode, `cross-zone-send` prints the full envelope to stdout and enforces
+a default 9216-byte (9 KiB) limit (`CROSS_ZONE_SEND_MAX_BYTES` to override) so client
+command-output truncation (~10 KB in Antigravity/Codex CLI) cannot silently drop the
+request; exceeding the limit exits with code 1—switch to Git mode (`publish-session-script`
++ `CrossZoneScript`), inline heredoc (`cross-zone-send - <<'EOF'`), or split requests. Versions
 0.9.4–0.9.6 of both components also support `cross-zone-send - <<'EOF'` with full
 stdout envelopes.
 Windows Git Bash 的盘符路径、CRLF 输出、PowerShell 单引号包装和 Codex
