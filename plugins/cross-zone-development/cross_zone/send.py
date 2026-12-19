@@ -11,11 +11,25 @@ from pathlib import Path
 from .protocol import MARKER, ProtocolError, parse, sender_receipt, wire
 
 _BASH_HEREDOC_TEMP = re.compile(r"sh-thd\.[A-Za-z0-9]+\Z")
+DEFAULT_MAX_FILE_MODE_OUTPUT_BYTES = 9216
 _STDIN_FILE_ERROR = (
     "stdin redirection from a local file (`cross-zone-send - < file`) is forbidden: "
     "the command has no request body and stdout only prints a digest receipt, so Bridge cannot see the request. "
     "Use an inline heredoc (`cross-zone-send - <<'EOF'`), or use Git mode (CrossZoneScript) when working with local text files."
 )
+
+
+def _max_file_mode_output_bytes():
+    raw = os.environ.get("CROSS_ZONE_SEND_MAX_BYTES")
+    if raw is None or not raw.strip():
+        return DEFAULT_MAX_FILE_MODE_OUTPUT_BYTES
+    try:
+        value = int(raw.strip())
+    except ValueError as exc:
+        raise ProtocolError(f"CROSS_ZONE_SEND_MAX_BYTES must be a non-negative integer, got {raw!r}") from exc
+    if value < 0:
+        raise ProtocolError(f"CROSS_ZONE_SEND_MAX_BYTES must be a non-negative integer, got {raw!r}")
+    return value
 
 
 def _windows_fd_path(fd):
@@ -84,6 +98,16 @@ def main():
             body = Path(args.request).read_text(encoding="utf-8")
         event = parse(MARKER + body)
         output = sender_receipt(event) if args.request == "-" else wire(event)
+        if args.request != "-":
+            max_bytes = _max_file_mode_output_bytes()
+            actual_bytes = len(output.encode("utf-8"))
+            if max_bytes > 0 and actual_bytes > max_bytes:
+                raise ProtocolError(
+                    f"file-mode stdout envelope is {actual_bytes} bytes, exceeding the safe limit of "
+                    f"{max_bytes} bytes (client tool output truncation would silently break Bridge delivery). "
+                    "Use Git mode (publish-session-script + CrossZoneScript), an inline heredoc "
+                    "(`cross-zone-send - <<'EOF'`), or split into smaller requests."
+                )
     except (OSError, UnicodeError, ProtocolError) as exc:
         parser.exit(1, f"Invalid cross-zone request: {exc}\n")
     print(output)

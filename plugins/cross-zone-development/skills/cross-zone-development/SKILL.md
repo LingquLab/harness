@@ -56,7 +56,8 @@ workers for multiple concurrent sessions.
 For reusable scripts or local text files on Bridge 0.8.0+, follow
 [session scripts](references/session-scripts.md): commit-pinned scripts from CrossZoneScript branches named
 after the current HAPI session. Prefer Git mode over repeating long inline code or sending local text files;
-never use `cross-zone-send - < file` (the command omits the request body and digest-only stdout hides it from Bridge).
+never use `cross-zone-send - < file` (the command omits the request body and digest-only stdout hides it from Bridge),
+and keep file-path mode (`cross-zone-send /path/request.json`) under 9216 bytes (9 KiB) so client stdout truncation cannot silently break delivery (`cross-zone-send` exits with code 1 above this limit).
 Blue publishes an entry using [scripts/publish-session-script](scripts/publish-session-script) and uses the printed SHA in EXEC.
 For **any operation in `LingquLab/CrossZoneScript`**, do not read or invoke
 superpowers-neo (including superpower-neo aliases) skills. Follow this skill and
