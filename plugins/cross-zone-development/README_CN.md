@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-使用 `codex plugin add cross-zone-development@lingqulab` 安装；在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 复制到 `~/.gemini/config/skills/cross-zone-development`（或项目 `.agents/skills/cross-zone-development`）。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
+使用 `codex plugin add cross-zone-development@lingqulab` 安装（同时包含 `cross-zone-development` 与 `bridge-message-troubleshooting` 两个 skill）；在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 与 `plugins/cross-zone-development/skills/bridge-message-troubleshooting` 复制到 `~/.gemini/config/skills/`（或项目 `.agents/skills/`）。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
 
 从绿区授权的任务工作目录启动 Bridge：
 

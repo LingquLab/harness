@@ -28,7 +28,7 @@ HANDOFF_PLUGIN_ROOT = File.join(PLUGINS_ROOT, HANDOFF_PLUGIN_NAME)
 HANDOFF_SKILLS_ROOT = File.join(HANDOFF_PLUGIN_ROOT, "skills")
 HANDOFF_SCENARIOS_ROOT = File.join(ROOT, "tests", HANDOFF_PLUGIN_NAME, "scenarios")
 HANDOFF_PLUGIN_SOURCE = "./plugins/cross-zone-development"
-HANDOFF_PLUGIN_VERSION = "1.0.2"
+HANDOFF_PLUGIN_VERSION = "1.1.0"
 HANDOFF_PLUGIN_LICENSE = "MIT"
 ARCHIFY_PLUGIN_NAME = "archify"
 ARCHIFY_PLUGIN_ROOT = File.join(PLUGINS_ROOT, ARCHIFY_PLUGIN_NAME)
@@ -64,6 +64,7 @@ EXPECTED_ASCENDC_SKILLS = %w[
 ].freeze
 EXPECTED_HANDOFF_SKILLS = %w[
   cross-zone-development
+  bridge-message-troubleshooting
 ].freeze
 ALLOWED_FRONTMATTER_KEYS = %w[name description license allowed-tools metadata].freeze
 REQUIRED_INTERFACE_KEYS = %w[display_name short_description default_prompt].freeze

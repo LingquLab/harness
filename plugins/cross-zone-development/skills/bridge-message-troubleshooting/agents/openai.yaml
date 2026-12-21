@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bridge 消息发信避坑与故障排查"
+  short_description: "蓝区跨区发信四项硬约束防坑，区分请求未接收、执行未结束、下游跳板机超时与403回传队列阻塞"
+  default_prompt: "使用 $bridge-message-troubleshooting 检查跨区发信规范并定位当前会话的 Bridge 消息停在哪一段，按证据修正投递或处理403回传阻塞，并验证对应回执。"

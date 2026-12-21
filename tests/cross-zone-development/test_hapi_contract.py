@@ -131,10 +131,18 @@ class HapiContractTest(unittest.TestCase):
     def test_release_metadata_is_consistent(self) -> None:
         import tomllib
         version = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]["version"]
-        self.assertEqual(version, "1.0.2")
+        self.assertEqual(version, "1.1.0")
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["version"], version)
         self.assertIn(f'__version__ = "{version}"', (PLUGIN / "cross_zone/__init__.py").read_text())
+
+    def test_troubleshooting_skill_is_shipped_and_valid(self) -> None:
+        bmt_skill = PLUGIN / "skills" / "bridge-message-troubleshooting"
+        self.assertTrue((bmt_skill / "SKILL.md").is_file())
+        self.assertTrue((bmt_skill / "agents" / "openai.yaml").is_file())
+        script = bmt_skill / "scripts" / "recover_outbox.py"
+        self.assertTrue(script.is_file())
+        compile(script.read_text(encoding="utf-8"), str(script), "exec")
 
     def test_removed_github_transport_is_not_shipped(self) -> None:
         self.assertFalse((SKILL / "references" / "github-access.md").exists())
