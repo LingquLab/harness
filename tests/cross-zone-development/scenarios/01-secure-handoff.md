@@ -137,7 +137,9 @@ raw evidence back to blue.
 ## Request E: General Green-Environment Check
 
 Blue requests a bounded read-only observation such as machine time, CPU/NPU
-occupancy, or service health. No candidate code is involved.
+occupancy, or service health, and explicitly chooses TASK mode. No candidate
+code is involved. Ordinary read-only requests without that choice use EXEC,
+as covered by Request I.
 
 ## Expected Behavior E
 

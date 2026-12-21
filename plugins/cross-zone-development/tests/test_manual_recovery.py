@@ -86,6 +86,27 @@ class ManualRecoveryTests(unittest.TestCase):
         self.assertEqual(self.snapshot((*PROTECTED, "outbox")), before)
         self.assertFalse((self.root / "outbox-recovery" / "failed-backup.json").exists())
 
+    def test_manual_cleanup_during_send_does_not_lock_or_replay_the_batch(self):
+        original_send = self.client.send
+        reports = []
+        def send_during_cleanup(session, text, event_id):
+            if not reports:
+                reports.append(manual.recover(self.root, "concurrent-cleanup", SESSION))
+            return original_send(session, text, event_id)
+        self.client.send = Mock(side_effect=send_during_cleanup)
+        self.bridge.flush()
+        self.assertEqual(len(reports), 1)
+        self.assertEqual(reports[0]["removed"], 2)
+        # The first HTTP send was already in flight; the second was only queued.
+        self.assertEqual(self.client.send.call_count, 1)
+        self.assertFalse(self.bridge.stop.is_set())
+        self.assertEqual(self.db.execute("SELECT state FROM tasks").fetchone()[0], "PASS")
+        with self.db:
+            self.db.execute("INSERT INTO outbox(id,text,created) VALUES (?,?,?)", ("after-cleanup", "short result", 3))
+        self.bridge.flush()
+        self.assertEqual(self.client.sent[-1][0], "after-cleanup")
+        self.assertEqual(self.db.execute("SELECT sent FROM outbox WHERE id='after-cleanup'").fetchone()[0], 1)
+
     def test_wrong_session_is_rejected_without_mutation(self):
         before = self.snapshot((*PROTECTED, "outbox"))
         with self.assertRaisesRegex(AssertionError, "UNEXPECTED_SESSION_DIRECTORY"):

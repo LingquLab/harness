@@ -86,6 +86,7 @@ EXPECTED_ASCENDC_SCENARIOS = %w[
 ].freeze
 EXPECTED_HANDOFF_SCENARIOS = %w[
   01-secure-handoff.md
+  02-bridge-recovery.md
 ].freeze
 
 def load_json(path)

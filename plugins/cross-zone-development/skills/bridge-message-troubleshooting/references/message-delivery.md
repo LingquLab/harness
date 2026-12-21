@@ -34,14 +34,16 @@ CROSS_ZONE
 ````
 
 消息从 `CROSS_ZONE` 开始，JSON 放在独立代码块里，不把整个消息包成字符串、引用或嵌套 JSON。
-故障排查时使用这种完整且独立的形式减少解析歧义；它不是对所有 Bridge 版本解析器行为的断言。
+这种形式仅用于协议允许的聊天载体或已核对的故障重投；正常发送优先按主技能的能力规则选择命令载体。
 先前某次消息可疑时，重新投递应使用该消息本来的完整内容和 ID；上例仅是新只读探针的格式示例。
 需要启动确认时可设 `need_ack:true`；回传队列已阻塞的恢复任务应按403分支设为 false，避免增加待发消息。
 
-### Codex 命令发送通道
+### 命令发送通道
 
-仅在当前 OPEN 声明 `send.codex-command.v1` 时，按 `cross-zone-development` 的蓝区指南使用
-`cross-zone-send`。该命令在蓝区校验并输出协议供 Bridge 消费，本身不是绿区接收回执。
+检查当前 OPEN 是否声明蓝区对应的能力：Codex 使用 `send.codex-command.v1`，
+Antigravity 使用 `send.agy-command.v1`。按同插件的
+[蓝区指南](../../cross-zone-development/references/blue-zone.md)使用 `cross-zone-send`；
+Antigravity 通过 `run_command` 发送。该命令只在蓝区校验并供 Bridge 消费，不是绿区接收回执。
 文件形式与 stdin 形式按已声明版本选择，不仅凭本机装有命令就假设绿区支持。
 
 如果执行工具由 JavaScript 编排，不要把完整命令结果对象再序列化为输出：

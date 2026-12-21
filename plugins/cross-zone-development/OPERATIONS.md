@@ -71,6 +71,10 @@ The legacy `recover_outbox.py` handles only outbox rows and preserves the new
 `delivery_holds` and `delivery_notices`; it does not reset notice identities or
 budgets. Inspect these states and confirm a fresh short receipt after recovery.
 An empty outbox alone does not prove complete recovery. Do not replay the task.
+Manual cleanup can overlap normal delivery: Bridge closes the selection cursor
+before network I/O and rechecks each pending record before starting its send.
+This avoids stale-snapshot writes and skips the cleared batch tail. HTTP requests
+already in flight cannot be recalled.
 
 ### Timing diagnostics
 
