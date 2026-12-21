@@ -48,6 +48,14 @@ Bridge 1.0.3 起，任务通知回传的 `POST messages` 收到 403 时，自动
 `pending_outbox` 包含被隔离但未送达的原消息。status 仍需先停止同一会话的 Bridge。
 隔离副本包含原始绿区证据，只留在绿区；不要导出整个数据库或清空 `.state`。
 
+自动恢复由绿区 Bridge 按固定策略执行，蓝区负责接收状态和提取必要证据；这不替代
+原有人工制定方案、授权下发命令的恢复入口。确认是 messages 403、入站仍可接收且
+当前会话 outbox 阻塞后，蓝区仍可按已安装的 `bridge-message-troubleshooting`
+skill 下发经核验的备份/清理 EXEC，由绿区执行。入站也不可用时，需要绿区操作者本地处理。
+旧 `recover_outbox.py` 只处理 outbox，保留新增的 `delivery_holds` 和
+`delivery_notices`，不重置通知身份或预算。清理后还需检查这些状态并收到新的短回执，
+不能只凭 outbox 清空就宣布完全恢复，也不要重跑原任务。
+
 ### 耗时诊断
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，

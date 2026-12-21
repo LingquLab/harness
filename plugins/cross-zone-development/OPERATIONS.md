@@ -60,6 +60,17 @@ After stopping the same-session Bridge, `status <session-id>` reports
 `held_outbox` and `pending_delivery_notices`; `pending_outbox` includes held
 originals. Keep archival bodies in green, and retain the state directory.
 
+Automatic recovery runs inside the green Bridge under a fixed policy; blue
+receives status and retrieves evidence. The operator-directed path is retained.
+With authorization and evidence of messages 403, working inbound delivery and a
+blocked session outbox, blue can dispatch the verified backup/cleanup EXEC from
+the installed `bridge-message-troubleshooting` skill for green to execute. If
+inbound delivery is unavailable, a green-local operator must intervene.
+The legacy `recover_outbox.py` handles only outbox rows and preserves the new
+`delivery_holds` and `delivery_notices`; it does not reset notice identities or
+budgets. Inspect these states and confirm a fresh short receipt after recovery.
+An empty outbox alone does not prove complete recovery. Do not replay the task.
+
 ### Timing diagnostics
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.

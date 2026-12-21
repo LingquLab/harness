@@ -48,10 +48,25 @@ notification budget failed; it can arrive after connectivity returns.
 Explain the incident and outcome promptly to the user. For an authorized task
 whose result remains held, use a new bounded read-only EXEC to summarize its saved
 execution evidence or held message; preserve the original task correlation. Do
-not keep silently waiting for the held RESULT, replay the task, clear the queue,
+not keep silently waiting for the held RESULT, replay the task, automatically clear the queue,
 or request the entire rejected body. Short-notice recovery does not establish
 the root cause of 403. If all messages are rejected, only local green alarms are
 available until connectivity returns. See the operation guide for retry timing.
+
+Operator-directed recovery remains available. The automatic path runs inside the
+green Bridge; blue receives status and retrieves evidence, not an authorization
+to improvise repairs. When the operator authorizes a scoped recovery and evidence
+confirms messages 403, working inbound delivery and a blocked session outbox,
+blue can still dispatch the original verified backup/cleanup EXEC using the
+installed `bridge-message-troubleshooting` skill. Green executes the command;
+neither side replays the original task. If inbound delivery is unavailable,
+green-local operator intervention is needed.
+
+The legacy `recover_outbox.py` handles only unsent outbox rows. It preserves
+`delivery_holds` and `delivery_notices`; an empty outbox does not establish that
+all new recovery notices have been delivered. Inspect those states and confirm
+a fresh short receipt before declaring recovery. Do not delete the archives or
+reset notification identities/budgets as an automatic cleanup step.
 
 ## Dispatch and consume
 
