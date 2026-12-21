@@ -186,7 +186,10 @@ def main():
                 rows = bridge.store.db.execute("SELECT task_id,iteration,state,questions FROM tasks ORDER BY rowid").fetchall()
                 print(json.dumps({"recovery_required": bool(bridge.store.get_meta("recovery_required")),
                                   "tasks": [dict(r) for r in rows],
-                                  "pending_outbox": bridge.store.db.execute("SELECT count(*) FROM outbox WHERE sent=0").fetchone()[0]}, indent=2))
+                                  "pending_outbox": bridge.store.db.execute("SELECT count(*) FROM outbox WHERE sent=0").fetchone()[0],
+                                  "held_outbox": bridge.store.db.execute("SELECT count(*) FROM delivery_holds").fetchone()[0],
+                                  "pending_delivery_notices": bridge.store.db.execute(
+                                      "SELECT count(*) FROM delivery_notices WHERE sent=0 AND superseded=0").fetchone()[0]}, indent=2))
             elif args.command == "acknowledge-recovery":
                 # Run recovery even if the daemon has not restarted after its crash.
                 bridge.store.recover()

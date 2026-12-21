@@ -18,11 +18,45 @@ When a full session URL is passed on the command line, HAPI REST and SSE use the
 
 Review failures log a safe category (HTTP status, connection/read failure, or response validation stage) before direct fallback. No API response body or credentials are logged. A successful fallback does not establish that AI review succeeded.
 
+### Automatic recovery of delivery 403s
+
+Starting with Bridge 1.0.3, a task notification rejected by `POST messages` with
+403 is preserved and isolated automatically. Bridge sends `DELIVERY_STATUS`
+notifications to the same blue session: `RECOVERING`, then `CHANNEL_RECOVERED`
+after the Hub accepts a short notification. This repairs head-of-line blocking;
+the original message remains pending locally, the rejection's root cause can
+remain unknown, and neither task success nor blue processing is implied.
+Other normal task results can then continue through the outbox.
+
+The original row stays unsent and unchanged. A complete copy, original row ID,
+timestamps and SHA-256 are saved in the session's `bridge.sqlite3`, in
+`delivery_holds`. Read-back verification precedes committing isolation and its
+notice together. Backup/verification failure rolls back without skipping the
+message. Stable notification IDs and retry state live in `delivery_notices`.
+Task execution, inbox and deduplication records stay intact; commands never rerun.
+
+Short notifications have their own durable send lane, retaining the configured
+Hub/session and delivery mode. If they also fail, normal sends pause while task
+processing and inbound polling continue. Green logs an explicit local alarm.
+Three automatic attempts use 5- and 30-second delays, serviced on the next main
+loop tick. Exhaustion creates `NEEDS_HUMAN`; passive probes run every 300 seconds,
+including after further failures. Restart preserves the budget. Once connectivity
+returns, the failure notice and channel-recovered notice are delivered. Total
+channel rejection cannot be reported immediately to blue and is never labelled
+as delivered. Auth, startup OPEN and inbound 403s are not isolated.
+
+For a missing result, blue should issue a new read-only EXEC to extract a small
+summary from the original execution receipts or held record, correlating it with
+the original task. Do not replay the command or resend the rejected bulk body.
+After stopping the same-session Bridge, `status <session-id>` reports
+`held_outbox` and `pending_delivery_notices`; `pending_outbox` includes held
+originals. Keep archival bodies in green, and retain the state directory.
+
 ### Timing diagnostics
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 1.0.2. Compare `Worker finished` with `Worker collect` to
+even without debug mode. The Bridge version is 1.0.3. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.

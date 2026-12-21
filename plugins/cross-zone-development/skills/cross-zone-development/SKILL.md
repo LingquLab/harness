@@ -80,6 +80,11 @@ From 0.6.1, EXEC sends only its final RESULT by default, including queued and
 reviewed execution. Omit `need_ack` unless receipt/start notifications are needed;
 `need_ack: true` enables compact ACK/PROGRESS. Local green logs remain visible.
 Silence is not evidence of failure: retain task identity and do not replay work.
+Bridge 1.0.3+ reports messages 403 with `DELIVERY_STATUS`: explain the incident
+and recovery outcome promptly. CHANNEL_RECOVERED confirms short-message delivery,
+while the rejected original remains held. Retrieve a bounded saved-evidence
+summary with read-only EXEC instead of silently waiting or replaying the task;
+see blue-zone.md's delivery recovery guidance.
 
 If EXEC review errors or its local review budget expires while the total task
 still has time, Bridge automatically tries `ai_review=false` once on the same

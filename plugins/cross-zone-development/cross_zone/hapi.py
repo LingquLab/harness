@@ -24,9 +24,10 @@ _PROXY_WARNING_CHECK_LIMIT = 64 * 1024
 
 
 class HapiError(RuntimeError):
-    def __init__(self, status=None, *, consecutive_failures=None):
+    def __init__(self, status=None, *, consecutive_failures=None, route=None, method=None):
         self.status = status
         self.consecutive_failures = consecutive_failures
+        self.route, self.method = route, method
         super().__init__(f"HAPI HTTP {status}" if status else "HAPI connection/protocol failure")
 
 
@@ -273,7 +274,7 @@ class HapiClient:
                 LOG.warning("HTTP failed trace=%s host=%s method=%s route=%s status=%s elapsed_ms=%.1f",
                             trace, host, method, route, status,
                             (time.monotonic() - started) * 1000)
-                raise HapiError(status) from None
+                raise HapiError(status, route=route, method=method) from None
             except (OSError, urllib.error.URLError) as exc:
                 with self.url_error_lock:
                     streak = self.consecutive_url_errors.get(route, 0) + 1

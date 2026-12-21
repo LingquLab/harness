@@ -36,6 +36,23 @@ event. Preserve execution history and recovery safeguards: do not replay complet
 or still-running actions; when prior effects are uncertain, establish their state
 before repeating them. The Bridge does not automatically resume its saved queue.
 
+## Delivery recovery notices
+
+Bridge 1.0.3+ sends green-originated `DELIVERY_STATUS` when a notification's
+POST messages returns 403. Correlate its failed_event_id and optional task/iteration
+and revision in this session. RECOVERING means the rejected message was preserved
+and isolated. CHANNEL_RECOVERED means Hub accepted a short notification, not that
+the original result arrived or the task passed. NEEDS_HUMAN means the automatic
+notification budget failed; it can arrive after connectivity returns.
+
+Explain the incident and outcome promptly to the user. For an authorized task
+whose result remains held, use a new bounded read-only EXEC to summarize its saved
+execution evidence or held message; preserve the original task correlation. Do
+not keep silently waiting for the held RESULT, replay the task, clear the queue,
+or request the entire rejected body. Short-notice recovery does not establish
+the root cause of 403. If all messages are rejected, only local green alarms are
+available until connectivity returns. See the operation guide for retry timing.
+
 ## Dispatch and consume
 
 Bridge 0.5.2 supports concurrent EXEC/TASK under the local slot limit (default 4).

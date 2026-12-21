@@ -17,11 +17,37 @@ Bridge 的 HTTP 请求（HAPI REST/SSE 和 EXEC 审查 API）统一携带
 
 审核失败时，Bridge 在回退到直接回传之前记录错误类别，包括 HTTP 状态、连接或读取失败、响应校验阶段。API 响应正文和凭据留在本地进程内。
 
+### 回传 403 自动恢复
+
+Bridge 1.0.3 起，任务通知回传的 `POST messages` 收到 403 时，自动保留并隔离
+被拒绝的那一条消息，向同一蓝区会话发送 `DELIVERY_STATUS` 短通知。通知依次说明
+`RECOVERING`（遇到 403、正在检查短消息通道）和 `CHANNEL_RECOVERED`
+（Hub 已接受短通知、已解除队首阻塞）。原结果仍待补回，403 根因可能未知；这不表示
+原任务通过，也不能证明蓝区已处理消息。其他任务的正常回执可以继续发送。
+
+原文不截断、不删除、不改为已发送；完整副本与 SHA-256 校验值保存在当前会话的
+`bridge.sqlite3` 的 `delivery_holds` 表，写入后读回核验，再与通知一起提交。
+通知保存在 `delivery_notices`，使用稳定 ID 重试和重启恢复。备份或验证失败会回滚，
+保留原消息并停止本次恢复。任务执行记录、inbox 和去重状态不变，不重跑原命令。
+
+短通知走独立发送队列，不排在被拒绝的原消息后；它仍使用既有 Hub、会话和
+`delivery_mode`。若短通知也失败，暂缓普通回传，绿区继续接收和处理任务，
+本地明确告警。自动尝试共 3 次，间隔 5 秒、30 秒（主循环下一次运行时发送）；
+用尽后进入 `NEEDS_HUMAN`，每 300 秒被动探测一次，恢复后补发失败说明和通道恢复
+通知。重启不重置预算。全通道拒绝时无法即时通知蓝区，不会声称已送达。
+
+认证、启动 OPEN、入站请求的 403 不执行消息隔离，请检查 Hub/会话权限和本地配置。
+需要原任务结果时，蓝区应下发新的只读 EXEC，从原任务回执或隔离记录提取必要的
+短摘要，保持原任务身份可关联；不要重跑任务或重新发送完整积压正文。
+运行 `status <session-id>` 可查看 `held_outbox` 和 `pending_delivery_notices`；
+`pending_outbox` 包含被隔离但未送达的原消息。status 仍需先停止同一会话的 Bridge。
+隔离副本包含原始绿区证据，只留在绿区；不要导出整个数据库或清空 `.state`。
+
 ### 耗时诊断
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 1.0.2。对比 `Worker finished` 与 `Worker collect` 的时间，
+当前 Bridge 版本号为 1.0.3。对比 `Worker finished` 与 `Worker collect` 的时间，
 可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers` 和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。
