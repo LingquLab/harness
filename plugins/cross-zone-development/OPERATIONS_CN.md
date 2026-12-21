@@ -50,8 +50,9 @@ Bridge 1.0.3 起，任务通知回传的 `POST messages` 收到 403 时，自动
 
 自动恢复由绿区 Bridge 按固定策略执行，蓝区负责接收状态和提取必要证据；这不替代
 原有人工制定方案、授权下发命令的恢复入口。确认是 messages 403、入站仍可接收且
-当前会话 outbox 阻塞后，蓝区仍可按已安装的 `bridge-message-troubleshooting`
-skill 下发经核验的备份/清理 EXEC，由绿区执行。入站也不可用时，需要绿区操作者本地处理。
+当前会话 outbox 阻塞后，蓝区仍可按插件附带的
+[bridge-message-troubleshooting 技能](skills/bridge-message-troubleshooting/SKILL.md)
+及其恢复脚本下发经核验的备份/清理 EXEC，由绿区执行。入站也不可用时，需要绿区操作者本地处理。
 旧 `recover_outbox.py` 只处理 outbox，保留新增的 `delivery_holds` 和
 `delivery_notices`，不重置通知身份或预算。清理后还需检查这些状态并收到新的短回执，
 不能只凭 outbox 清空就宣布完全恢复，也不要重跑原任务。

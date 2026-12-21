@@ -13,7 +13,10 @@ Crosszone 用于让蓝区 AI 通过 HAPI 向绿区派发任务，由绿区 Bridg
 | 绿区 Bridge | 收发 HAPI 消息、记录状态、启动与取消任务、保存回执、校验并回传结果 |
 | 绿区 AI 或审查接口 | TASK 中进行本地判断；有审查 EXEC 中只审查已经保存的执行证据 |
 
-蓝区使用安装了 `cross-zone-development` skill 的 AI 会话，并在 HAPI 中与绿区协作。
+插件一起提供 `cross-zone-development`（日常协作及自动恢复说明）和
+[bridge-message-troubleshooting](skills/bridge-message-troubleshooting/SKILL.md)
+（人工诊断、恢复流程、下发模板和备份清理脚本）两个技能。
+蓝区使用安装了这些技能的 AI 会话，并在 HAPI 中与绿区协作。
 先确认该 AI 能读取 skill，再在同一会话中说明目标、范围、检查标准和允许的操作。
 蓝区不需要获得绿区 access key 或本机配置，也不替绿区选择 workspace。
 

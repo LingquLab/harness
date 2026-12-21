@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-使用 `codex plugin add cross-zone-development@lingqulab` 安装；在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 复制到 `~/.gemini/config/skills/cross-zone-development`（或项目 `.agents/skills/cross-zone-development`）。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
+使用 `codex plugin add cross-zone-development@lingqulab` 安装；在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/` 下的两个技能目录一起复制到 `~/.gemini/config/skills/`（或项目 `.agents/skills/`）。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
 
 从绿区授权的任务工作目录启动 Bridge：
 
@@ -17,6 +17,15 @@
 Bridge 从会话网址提取 UUID，并优先连接该网址对应的 Hub 地址（仅传 UUID 时回退到配置中的 `hub_url`）。蓝区收到绿区 OPEN 后，在同一会话中派发已获授权的任务。不同会话各自启动一个 Bridge。
 
 安装与日常使用见[中文用户指南](USER_GUIDE_CN.md)。配置、超时、日志、升级与恢复见[操作参考](OPERATIONS_CN.md)，消息格式见[协议参考](skills/cross-zone-development/references/protocol.md)。
+
+## 自动与人工恢复
+
+Bridge 1.0.3 起会自动保留并隔离回传 403 的消息，发送简短恢复通知，其他消息继续回传。
+需要人工判断或授权清理时，插件同时附带完整的
+[bridge-message-troubleshooting 技能](skills/bridge-message-troubleshooting/SKILL.md)、
+恢复流程、请求模板和
+[独立备份清理脚本](skills/bridge-message-troubleshooting/scripts/recover_outbox.py)。
+自动路径和人工路径一起交付，无需依赖另装的本地恢复技能；人工清理仍遵循已有授权，不重跑原任务。
 
 ## 蓝区通过命令发送
 

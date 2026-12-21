@@ -6,7 +6,7 @@ Run checks in a protected green environment while continuing development in blue
 
 ## Get started
 
-Install with `codex plugin add cross-zone-development@lingqulab`. For Antigravity (`hapi agy`) in blue, copy `plugins/cross-zone-development/skills/cross-zone-development` into `~/.gemini/config/skills/cross-zone-development` (or `.agents/skills/cross-zone-development`), install `cross-zone-send` via `python -m pip install ./plugins/cross-zone-development`, and use Bridge 0.9.11+ (`send.agy-command.v1`). In green, prepare Windows with Python 3.11+, Git for Windows and CodeAgentCLI, and copy the plugin to an approved local location. Copy `config.windows.json` to `config.local.json` and configure the HAPI access key; keep this file private.
+Install with `codex plugin add cross-zone-development@lingqulab`. For Antigravity (`hapi agy`) in blue, copy both directories under `plugins/cross-zone-development/skills/` into `~/.gemini/config/skills/` (or `.agents/skills/`), install `cross-zone-send` via `python -m pip install ./plugins/cross-zone-development`, and use Bridge 0.9.11+ (`send.agy-command.v1`). In green, prepare Windows with Python 3.11+, Git for Windows and CodeAgentCLI, and copy the plugin to an approved local location. Copy `config.windows.json` to `config.local.json` and configure the HAPI access key; keep this file private.
 
 From the approved green task workspace, start the Bridge:
 
@@ -17,6 +17,17 @@ From the approved green task workspace, start the Bridge:
 The Bridge takes the UUID and Hub base URL from the session URL (falling back to the configured `hub_url` when given a bare UUID). After green sends OPEN, the blue agent dispatches authorized work in that session. Start one Bridge per session.
 
 The [Chinese user guide](USER_GUIDE_CN.md) covers setup and daily use. See [operation details](OPERATIONS.md) for configuration, timeouts, logs, upgrades and recovery, or the [protocol reference](skills/cross-zone-development/references/protocol.md) for message formats.
+
+## Automatic and operator-directed recovery
+
+Bridge 1.0.3+ automatically preserves and isolates a message rejected by delivery
+403, reports short recovery notices, and lets other messages continue. When
+operator-directed diagnosis or cleanup is needed, the plugin also includes the
+[bridge-message-troubleshooting skill](skills/bridge-message-troubleshooting/SKILL.md),
+its recovery procedure, request template and
+[standalone backup/cleanup script](skills/bridge-message-troubleshooting/scripts/recover_outbox.py).
+Both paths ship together; no separately installed local recovery skill is needed.
+Manual cleanup follows the operator's authorization and does not replay tasks.
 
 ## Requirements and effects
 

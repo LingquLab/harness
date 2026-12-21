@@ -58,7 +58,8 @@ green Bridge; blue receives status and retrieves evidence, not an authorization
 to improvise repairs. When the operator authorizes a scoped recovery and evidence
 confirms messages 403, working inbound delivery and a blocked session outbox,
 blue can still dispatch the original verified backup/cleanup EXEC using the
-installed `bridge-message-troubleshooting` skill. Green executes the command;
+bundled [bridge-message-troubleshooting skill](../../bridge-message-troubleshooting/SKILL.md).
+Green executes the command;
 neither side replays the original task. If inbound delivery is unavailable,
 green-local operator intervention is needed.
 

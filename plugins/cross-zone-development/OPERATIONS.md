@@ -64,7 +64,8 @@ Automatic recovery runs inside the green Bridge under a fixed policy; blue
 receives status and retrieves evidence. The operator-directed path is retained.
 With authorization and evidence of messages 403, working inbound delivery and a
 blocked session outbox, blue can dispatch the verified backup/cleanup EXEC from
-the installed `bridge-message-troubleshooting` skill for green to execute. If
+the bundled [bridge-message-troubleshooting skill](skills/bridge-message-troubleshooting/SKILL.md)
+and its recovery script for green to execute. If
 inbound delivery is unavailable, a green-local operator must intervene.
 The legacy `recover_outbox.py` handles only outbox rows and preserves the new
 `delivery_holds` and `delivery_notices`; it does not reset notice identities or
