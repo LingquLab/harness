@@ -93,14 +93,20 @@ Validated task_id/iteration and revision are included when available. The curren
 HAPI session supplies the binding. It includes no original result body or logs.
 
 Notices use an independent durable lane and stable localId, retaining configured
-delivery mode. A rejected original stays unsent and is excluded from ordinary
-retry after a complete verified copy is committed in delivery_holds. This
+delivery mode. Failed/deferred notices do not gate ordinary messages or other
+tasks' due notices. RECOVERING and CHANNEL_RECOVERED each have three fast attempts;
+exhaustion queues one NEEDS_HUMAN per held message for passive delivery. Subsequent
+final-notice retries reuse identity and consumed budget. A rejected original stays
+unsent and is excluded from ordinary retry after a complete verified copy is
+committed in delivery_holds. This
 repairs queue blocking without replaying tasks, altering their outcomes, or
 claiming the 403 root cause is fixed. CHANNEL_RECOVERED is emitted only after
 Hub accepts a short notice; original result retrieval still needs a small,
 read-only evidence query. Blue must explain the incident instead of silently
 waiting for an isolated RESULT. Full channel failure leaves durable local alarms
-and pending notices until connectivity returns. See OPERATIONS for retry bounds.
+and pending notices until connectivity returns. Backup failure rolls back and
+temporarily defers only that original; it does not shut down Bridge or cancel
+unrelated tasks. See OPERATIONS for retry bounds and backup-failure cooldowns.
 Blue-to-green parsing continues to reject DELIVERY_STATUS as invalid_direction.
 
 ## Blue task and controls

@@ -31,17 +31,25 @@ Other normal task results can then continue through the outbox.
 The original row stays unsent and unchanged. A complete copy, original row ID,
 timestamps and SHA-256 are saved in the session's `bridge.sqlite3`, in
 `delivery_holds`. Read-back verification precedes committing isolation and its
-notice together. Backup/verification failure rolls back without skipping the
-message. Stable notification IDs and retry state live in `delivery_notices`.
+notice together. Backup/verification failure rolls back, retains the original,
+and raises a local alarm without exiting Bridge or cancelling other tasks.
+Only that message backs off for 300 seconds in the current process; other
+messages continue. Restart preserves the original but resets this process-local
+backup-failure cooldown. Stable notification IDs and retry state live in `delivery_notices`.
 Task execution, inbox and deduplication records stay intact; commands never rerun.
 
 Short notifications have their own durable send lane, retaining the configured
-Hub/session and delivery mode. If they also fail, normal sends pause while task
-processing and inbound polling continue. Green logs an explicit local alarm.
-Three automatic attempts use 5- and 30-second delays, serviced on the next main
-loop tick. Exhaustion creates `NEEDS_HUMAN`; passive probes run every 300 seconds,
-including after further failures. Restart preserves the budget. Once connectivity
-returns, the failure notice and channel-recovered notice are delivered. Total
+Hub/session and delivery mode. Failure or backoff does not gate normal messages
+or other tasks' due notices. Each tick gives ordinary messages and notices
+separate bounded send opportunities; individual HTTP calls still observe the
+network timeout. Both RECOVERING and the final CHANNEL_RECOVERED have three fast
+attempts with 5- and 30-second delays, serviced on the next main loop tick.
+Exhaustion creates at most one NEEDS_HUMAN per held message, probed every 300
+seconds. Once it is accepted, the final notice is sent using its original ID,
+body and consumed budget; an exhausted final notice stays on 300-second backoff,
+without cycling failure notices or resetting fast retries. Restart preserves
+the durable notification budget. Once connectivity returns, the failure notice
+and channel-recovered notice are delivered. Total
 channel rejection cannot be reported immediately to blue and is never labelled
 as delivered. Auth, startup OPEN and inbound 403s are not isolated.
 

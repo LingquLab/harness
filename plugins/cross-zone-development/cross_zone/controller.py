@@ -358,11 +358,16 @@ class Bridge:
             future.add_done_callback(completed_callback)
 
     def flush(self):
-        if not self.delivery.flush_notices():
-            return
+        self.delivery.flush_notices()
+        attempted = 0
         for row in self.store.db.execute("""SELECT rowid AS original_rowid,* FROM outbox
                 WHERE sent=0 AND id NOT IN (SELECT id FROM delivery_holds)
-                ORDER BY rowid LIMIT 20""").fetchall():
+                ORDER BY rowid"""):
+            if self.delivery.backup_retry_at.get(row["id"], 0) > time.time():
+                continue
+            if attempted >= 20:
+                break
+            attempted += 1
             started = time.monotonic()
             LOG.debug("Outbox send begin event=%s", row["id"])
             try:
@@ -371,13 +376,12 @@ class Bridge:
                 if (exc.status, exc.route, exc.method) != (403, "messages", "POST"):
                     raise
                 self.delivery.isolate(row)
-                if not self.delivery.flush_notices():
-                    return
                 continue
             LOG.debug("Outbox send end event=%s elapsed_ms=%.1f", row["id"],
                       (time.monotonic() - started) * 1000)
             with self.store.db:
                 self.store.db.execute("UPDATE outbox SET sent=1 WHERE id=?", (row["id"],))
+        self.delivery.flush_notices()
 
     def run(self):
         self.store.recover()

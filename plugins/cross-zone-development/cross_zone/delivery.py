@@ -2,6 +2,7 @@
 
 import hashlib
 import logging
+import sqlite3
 import time
 import uuid
 
@@ -14,9 +15,14 @@ RETRY_DELAYS = (5, 30)
 PROBE_SECONDS = 300
 
 
+class BackupVerificationError(ValueError):
+    pass
+
+
 class DeliveryRecovery:
     def __init__(self, store, client, session, secrets):
         self.store, self.client, self.session, self.secrets = store, client, session, secrets
+        self.backup_retry_at = {}
         # Keep the original outbox row unsent, plus a verified archival copy.
         # Both tables are session-bound by Store and committed with FULL sync.
         store.db.executescript("""
@@ -69,40 +75,50 @@ class DeliveryRecovery:
         """Copy, read back and verify before excluding a single rejected row."""
         db = self.store.db
         digest = hashlib.sha256(row["text"].encode("utf-8")).hexdigest()
-        with db:
-            db.execute("""INSERT INTO delivery_holds
-                (id,original_rowid,text,sent,created,sha256,first_failed) VALUES (?,?,?,?,?,?,?)""",
-                       (row["id"], row["original_rowid"], row["text"], row["sent"],
-                        row["created"], digest, time.time()))
-            held = db.execute("SELECT * FROM delivery_holds WHERE id=?", (row["id"],)).fetchone()
-            if (any(held[k] != row[k] for k in ("id", "original_rowid", "text", "sent", "created"))
-                    or hashlib.sha256(held["text"].encode("utf-8")).hexdigest() != held["sha256"]):
-                raise ValueError("Delivery backup verification failed; original message retained")
-            self._notice(held, "RECOVERING")
+        try:
+            with db:
+                db.execute("""INSERT INTO delivery_holds
+                    (id,original_rowid,text,sent,created,sha256,first_failed) VALUES (?,?,?,?,?,?,?)""",
+                           (row["id"], row["original_rowid"], row["text"], row["sent"],
+                            row["created"], digest, time.time()))
+                held = db.execute("SELECT * FROM delivery_holds WHERE id=?", (row["id"],)).fetchone()
+                if (any(held[k] != row[k] for k in ("id", "original_rowid", "text", "sent", "created"))
+                        or hashlib.sha256(held["text"].encode("utf-8")).hexdigest() != held["sha256"]):
+                    raise BackupVerificationError("Delivery backup verification failed")
+                self._notice(held, "RECOVERING")
+        except (sqlite3.Error, BackupVerificationError) as exc:
+            # The DB may not permit another write. Retain the original and use
+            # a process-local cooldown instead of claiming durable isolation.
+            self.backup_retry_at[row["id"]] = time.time() + PROBE_SECONDS
+            LOG.error("Delivery backup failed (%s); transaction rolled back, original retained; "
+                      "retry in %ss; other tasks and messages continue", type(exc).__name__, PROBE_SECONDS)
+            return
+        self.backup_retry_at.pop(row["id"], None)
         LOG.warning("Messages HTTP 403: rejected event isolated with verified backup; short notification pending")
 
     def flush_notices(self):
-        """A separate durable lane. Failure pauses ordinary sends, not work/polling."""
+        """Service due notices without gating ordinary messages or other notices."""
         db = self.store.db
-        # Bounded work per main-loop tick, including newly created outcomes.
-        for _ in range(20):
+        # Two notices per call leave room for ordinary messages every tick.
+        for _ in range(2):
             row = db.execute("""SELECT * FROM delivery_notices
-                WHERE sent=0 AND superseded=0 ORDER BY rowid LIMIT 1""").fetchone()
+                WHERE sent=0 AND superseded=0 AND next_attempt<=?
+                ORDER BY rowid LIMIT 1""", (time.time(),)).fetchone()
             if row is None:
-                return True
-            if row["next_attempt"] > time.time():
-                return False
+                return
             try:
                 self.client.send(self.session, row["text"], row["id"])
             except HapiError:
                 attempts = row["attempts"] + 1
                 delay = (RETRY_DELAYS[attempts - 1]
-                         if row["phase"] == "RECOVERING" and attempts <= len(RETRY_DELAYS)
+                         if row["phase"] != "NEEDS_HUMAN" and attempts <= len(RETRY_DELAYS)
                          else PROBE_SECONDS)
                 with db:
                     db.execute("UPDATE delivery_notices SET attempts=?,next_attempt=? WHERE id=?",
                                (attempts, time.time() + delay, row["id"]))
-                    if row["phase"] == "RECOVERING" and attempts >= 3:
+                    human = db.execute("SELECT sent FROM delivery_notices WHERE held_id=? AND phase='NEEDS_HUMAN'",
+                                       (row["held_id"],)).fetchone()
+                    if row["phase"] != "NEEDS_HUMAN" and attempts >= 3 and human is None:
                         db.execute("UPDATE delivery_notices SET superseded=1 WHERE id=?", (row["id"],))
                         held = db.execute("SELECT * FROM delivery_holds WHERE id=?", (row["held_id"],)).fetchone()
                         self._notice(held, "NEEDS_HUMAN")
@@ -111,11 +127,16 @@ class DeliveryRecovery:
                                    (time.time() + PROBE_SECONDS, row["held_id"]))
                 LOG.error("Delivery recovery notification not accepted; state retained locally, "
                           "attempt=%s; check Hub/session permissions if failures persist", attempts)
-                return False
+                continue
             with db:
                 db.execute("UPDATE delivery_notices SET sent=1 WHERE id=?", (row["id"],))
                 if row["phase"] in {"RECOVERING", "NEEDS_HUMAN"}:
                     held = db.execute("SELECT * FROM delivery_holds WHERE id=?", (row["held_id"],)).fetchone()
                     self._notice(held, "CHANNEL_RECOVERED")
+                    if row["phase"] == "NEEDS_HUMAN":
+                        # Reuse a failed final notice's ID/body/budget. It stays
+                        # superseded until the human-needed notice is accepted.
+                        db.execute("""UPDATE delivery_notices SET superseded=0,next_attempt=?
+                            WHERE held_id=? AND phase='CHANNEL_RECOVERED' AND sent=0""",
+                                   (time.time(), row["held_id"]))
             LOG.info("Delivery status accepted by Hub: %s; original message remains held", row["phase"])
-        return False
