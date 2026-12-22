@@ -14,7 +14,10 @@ Run one worker per session to serve multiple sessions concurrently.
 Bridge 0.9.10+ green-local `config.local.json` accepts `delivery_mode` (`queue` by default,
 or `auto` / `steer`) for messages sent to blue. Strict `steer` never falls back
 to queue inside Bridge. Rejected task events stay in the outbox with their
-original message IDs; OPEN is sent directly and rejection fails startup.
+original message IDs; from 1.0.3, POST messages 403 isolates the rejected row with
+a verified local copy and independently retries short DELIVERY_STATUS notices.
+Neither the original task nor rejected body is replayed. Auth and inbound errors
+do not trigger isolation. OPEN is sent directly and rejection fails startup.
 Restart Bridge after changing this configuration.
 After preflight passes, it binds before sending OPEN, then waits for subsequent
 EXEC, TASK, ANSWER and CANCEL messages. OPEN alone does not initiate a check.

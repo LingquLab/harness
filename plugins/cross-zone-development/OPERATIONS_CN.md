@@ -17,11 +17,29 @@ Bridge 的 HTTP 请求（HAPI REST/SSE 和 EXEC 审查 API）统一携带
 
 审核失败时，Bridge 在回退到直接回传之前记录错误类别，包括 HTTP 状态、连接或读取失败、响应校验阶段。API 响应正文和凭据留在本地进程内。
 
+### 回传 403 自动恢复
+
+Bridge 1.0.3 起会保留并隔离 `POST messages` 返回 403 的消息，向同一蓝区会话发送
+`DELIVERY_STATUS` 短通知：`RECOVERING` 表示已隔离，`CHANNEL_RECOVERED` 表示
+Hub 已接受短通知。原消息保持未发送，完整副本经核验后保存在 `delivery_holds`。
+需要原结果时只读提取短摘要，不重跑任务或重发完整正文；通道恢复不代表任务通过或根因已修复。
+
+通知保存在 `delivery_notices`，稳定 ID 和预算跨重启保留，沿用既有投递模式。
+通知失败或退避不阻塞其他消息。`RECOVERING` 和 `CHANNEL_RECOVERED` 各快速尝试
+最多 3 次，间隔 5 秒、30 秒（主循环下一轮发送）；用尽后，每条隔离消息最多生成
+一条 `NEEDS_HUMAN`，每 300 秒被动投递。之后最终通知复用原身份和已消耗预算，
+不循环创建失败通知。全通道拒绝时只能保留本地告警和待发状态，连接恢复后补发。
+认证、启动 OPEN 和入站错误不执行隔离。
+
+备份失败会回滚，只让当前消息退避 300 秒，不取消其他工作；这项进程内退避在重启后重置。
+停止同会话 Bridge 后，`status <session-id>` 可查看 `held_outbox` 和
+`pending_delivery_notices`；`pending_outbox` 包含隔离原消息。保留 `.state`，原文副本留在绿区。
+
 ### 耗时诊断
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 1.0.2。对比 `Worker finished` 与 `Worker collect` 的时间，
+当前 Bridge 版本号为 1.0.3。对比 `Worker finished` 与 `Worker collect` 的时间，
 可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers` 和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。

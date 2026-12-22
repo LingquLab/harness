@@ -18,11 +18,34 @@ When a full session URL is passed on the command line, HAPI REST and SSE use the
 
 Review failures log a safe category (HTTP status, connection/read failure, or response validation stage) before direct fallback. No API response body or credentials are logged. A successful fallback does not establish that AI review succeeded.
 
+### Automatic recovery of delivery 403s
+
+Bridge 1.0.3+ preserves and isolates messages rejected by `POST messages` with
+403, then sends short `DELIVERY_STATUS` notices to the same blue session.
+RECOVERING reports isolation; CHANNEL_RECOVERED follows Hub acceptance of a short
+notice. The original stays unsent in outbox with a verified copy in delivery_holds;
+retrieve a bounded saved-evidence summary rather than replaying the task or body.
+Channel recovery does not establish the 403 root cause or task success.
+
+Notices use delivery_notices with stable IDs and persisted retry budgets, retaining
+the configured delivery mode. Failed or deferred notices do not block other
+messages. RECOVERING and CHANNEL_RECOVERED each get three fast attempts, separated
+by 5 and 30 seconds on main-loop ticks. Exhaustion queues one NEEDS_HUMAN per held
+message for passive delivery every 300 seconds; the final notice then reuses its
+identity and consumed budget. Full channel failure leaves local alarms and pending
+notices until connectivity returns. Auth, OPEN and inbound errors are not isolated.
+
+Backup failure rolls back and defers only the affected message for 300 seconds
+without cancelling other work; this process-local cooldown resets on restart.
+After stopping the same-session Bridge, `status <session-id>` reports held_outbox
+and pending_delivery_notices; pending_outbox includes held originals. Retain the
+state directory and keep archival bodies in green.
+
 ### Timing diagnostics
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 1.0.2. Compare `Worker finished` with `Worker collect` to
+even without debug mode. The Bridge version is 1.0.3. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.

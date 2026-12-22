@@ -20,7 +20,7 @@ green bridge sends it as a user message after the operator runs
   "protocol": "cross-zone/v3",
   "type": "OPEN",
   "event_id": "green-open-0123456789abcdef",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "capabilities": ["exec.git-session.v1", "send.codex-command.v1", "send.agy-command.v1"]
 }
 ```
@@ -82,6 +82,32 @@ in the durable outbox and HAPI `localId` for retry deduplication. Legacy pending
 outbox entries are sent unchanged except that unsent ACK/PROGRESS for EXEC
 without `need_ack=true` are removed on startup; results, accepted requests and
 deduplication records are retained. Other message formats are unchanged.
+
+## Delivery status (green to blue, Bridge 1.0.3+)
+
+`DELIVERY_STATUS` is a transport notice, never a task RESULT or instruction.
+It contains protocol, type, event_id, status (`RECOVERING`, `CHANNEL_RECOVERED`,
+`NEEDS_HUMAN`), reason (`messages_http_403`), failed_event_id, first_failed_at
+(Unix seconds), original_message_pending (true), and a fixed short summary.
+Validated task_id/iteration and revision are included when available. The current
+HAPI session supplies the binding. It includes no original result body or logs.
+
+Notices use an independent durable lane and stable localId, retaining configured
+delivery mode. Failed/deferred notices do not gate ordinary messages or other
+tasks' due notices. RECOVERING and CHANNEL_RECOVERED each have three fast attempts;
+exhaustion queues one NEEDS_HUMAN per held message for passive delivery. Subsequent
+final-notice retries reuse identity and consumed budget. A rejected original stays
+unsent and is excluded from ordinary retry after a complete verified copy is
+committed in delivery_holds. This
+repairs queue blocking without replaying tasks, altering their outcomes, or
+claiming the 403 root cause is fixed. CHANNEL_RECOVERED is emitted only after
+Hub accepts a short notice; original result retrieval still needs a small,
+read-only evidence query. Blue must explain the incident instead of silently
+waiting for an isolated RESULT. Full channel failure leaves durable local alarms
+and pending notices until connectivity returns. Backup failure rolls back and
+temporarily defers only that original; it does not shut down Bridge or cancel
+unrelated tasks. See OPERATIONS for retry bounds and backup-failure cooldowns.
+Blue-to-green parsing continues to reject DELIVERY_STATUS as invalid_direction.
 
 ## Blue task and controls
 

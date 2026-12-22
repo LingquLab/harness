@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 import json
 import logging
 from pathlib import Path
@@ -10,6 +11,7 @@ import uuid
 from .agent import CodeAgentCLI, agent_failure
 from .egress import failure_detail, review
 from .execution import DirectExecutor
+from .delivery import DeliveryRecovery
 from .reviewer import OpenAIReviewer
 from .hapi import TRANSIENT_FAILURE_WARN_THRESHOLD, HapiError
 from .protocol import ProtocolError, assistant_texts, canonical, fingerprint, format_rejection, open_event, parse, wire
@@ -36,6 +38,7 @@ class Bridge:
         self.active = {}
         self.stop = threading.Event()
         self.wake = threading.Event()
+        self.delivery = DeliveryRecovery(self.store, client, config["session_id"], self._secrets)
 
     def _secrets(self):
         return (self.client.access_key, self.client.token,
@@ -356,14 +359,33 @@ class Bridge:
             future.add_done_callback(completed_callback)
 
     def flush(self):
-        for row in self.store.db.execute("SELECT * FROM outbox WHERE sent=0 ORDER BY rowid LIMIT 20").fetchall():
+        self.delivery.flush_notices()
+        # Finish selecting the bounded batch before network I/O or DB writes.
+        batch = []
+        with closing(self.store.db.execute("""SELECT rowid AS original_rowid,* FROM outbox
+                WHERE sent=0 AND id NOT IN (SELECT id FROM delivery_holds)
+                ORDER BY rowid""")) as cursor:
+            for row in cursor:
+                if self.delivery.backup_retry_at.get(row["id"], 0) > time.time():
+                    continue
+                batch.append(row)
+                if len(batch) == 20:
+                    break
+        for row in batch:
             started = time.monotonic()
             LOG.debug("Outbox send begin event=%s", row["id"])
-            self.client.send(self.config["session_id"], row["text"], row["id"])
+            try:
+                self.client.send(self.config["session_id"], row["text"], row["id"])
+            except HapiError as exc:
+                if (exc.status, exc.route, exc.method) != (403, "messages", "POST"):
+                    raise
+                self.delivery.isolate(row)
+                continue
             LOG.debug("Outbox send end event=%s elapsed_ms=%.1f", row["id"],
                       (time.monotonic() - started) * 1000)
             with self.store.db:
                 self.store.db.execute("UPDATE outbox SET sent=1 WHERE id=?", (row["id"],))
+        self.delivery.flush_notices()
 
     def run(self):
         self.store.recover()
