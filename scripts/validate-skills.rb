@@ -63,7 +63,6 @@ EXPECTED_ASCENDC_SKILLS = %w[
   cann-env-setup
 ].freeze
 EXPECTED_HANDOFF_SKILLS = %w[
-  bridge-message-troubleshooting
   cross-zone-development
 ].freeze
 ALLOWED_FRONTMATTER_KEYS = %w[name description license allowed-tools metadata].freeze
@@ -86,7 +85,6 @@ EXPECTED_ASCENDC_SCENARIOS = %w[
 ].freeze
 EXPECTED_HANDOFF_SCENARIOS = %w[
   01-secure-handoff.md
-  02-bridge-recovery.md
 ].freeze
 
 def load_json(path)

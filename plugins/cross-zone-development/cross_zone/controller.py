@@ -360,8 +360,7 @@ class Bridge:
 
     def flush(self):
         self.delivery.flush_notices()
-        # Release the SQLite read snapshot before network I/O: a concurrent
-        # operator recovery may commit changes through a separate connection.
+        # Finish selecting the bounded batch before network I/O or DB writes.
         batch = []
         with closing(self.store.db.execute("""SELECT rowid AS original_rowid,* FROM outbox
                 WHERE sent=0 AND id NOT IN (SELECT id FROM delivery_holds)
@@ -373,12 +372,6 @@ class Bridge:
                 if len(batch) == 20:
                     break
         for row in batch:
-            # Do not start sending a queued message removed by manual cleanup.
-            # Already in-flight HTTP sends cannot be recalled.
-            with closing(self.store.db.execute("SELECT 1 FROM outbox WHERE id=? AND sent=0",
-                                               (row["id"],))) as cursor:
-                if cursor.fetchone() is None:
-                    continue
             started = time.monotonic()
             LOG.debug("Outbox send begin event=%s", row["id"])
             try:

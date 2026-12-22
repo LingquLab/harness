@@ -154,14 +154,6 @@ class HapiContractTest(unittest.TestCase):
             "cross_zone/protocol.py",
             "cross_zone/store.py",
             "tests/test_bridge.py",
-            "skills/bridge-message-troubleshooting/SKILL.md",
-            "skills/bridge-message-troubleshooting/agents/openai.yaml",
-            "skills/bridge-message-troubleshooting/scripts/recover_outbox.py",
-            "skills/bridge-message-troubleshooting/references/outbox-recovery.md",
-            "skills/bridge-message-troubleshooting/references/dispatch.md",
-            "skills/bridge-message-troubleshooting/references/message-delivery.md",
-            "skills/bridge-message-troubleshooting/references/auth-redirect.md",
-            "skills/bridge-message-troubleshooting/references/verified-case.md",
         ):
             with self.subTest(relative=relative):
                 self.assertTrue((PLUGIN / relative).is_file())

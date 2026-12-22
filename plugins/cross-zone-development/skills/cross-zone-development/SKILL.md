@@ -85,10 +85,6 @@ and recovery outcome promptly. CHANNEL_RECOVERED confirms short-message delivery
 while the rejected original remains held. Retrieve a bounded saved-evidence
 summary with read-only EXEC instead of silently waiting or replaying the task;
 see blue-zone.md's delivery recovery guidance.
-Operator-directed diagnosis and verified backup/cleanup use the bundled
-[bridge-message-troubleshooting skill](../bridge-message-troubleshooting/SKILL.md),
-including its recovery script. It supplements automatic green-side recovery;
-manual cleanup still follows the operator's scoped authorization.
 
 If EXEC review errors or its local review budget expires while the total task
 still has time, Bridge automatically tries `ai_review=false` once on the same

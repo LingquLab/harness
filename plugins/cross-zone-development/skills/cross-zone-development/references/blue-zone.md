@@ -53,22 +53,6 @@ or request the entire rejected body. Short-notice recovery does not establish
 the root cause of 403. If all messages are rejected, only local green alarms are
 available until connectivity returns. See the operation guide for retry timing.
 
-Operator-directed recovery remains available. The automatic path runs inside the
-green Bridge; blue receives status and retrieves evidence, not an authorization
-to improvise repairs. When the operator authorizes a scoped recovery and evidence
-confirms messages 403, working inbound delivery and a blocked session outbox,
-blue can still dispatch the original verified backup/cleanup EXEC using the
-bundled [bridge-message-troubleshooting skill](../../bridge-message-troubleshooting/SKILL.md).
-Green executes the command;
-neither side replays the original task. If inbound delivery is unavailable,
-green-local operator intervention is needed.
-
-The legacy `recover_outbox.py` handles only unsent outbox rows. It preserves
-`delivery_holds` and `delivery_notices`; an empty outbox does not establish that
-all new recovery notices have been delivered. Inspect those states and confirm
-a fresh short receipt before declaring recovery. Do not delete the archives or
-reset notification identities/budgets as an automatic cleanup step.
-
 ## Dispatch and consume
 
 Bridge 0.5.2 supports concurrent EXEC/TASK under the local slot limit (default 4).

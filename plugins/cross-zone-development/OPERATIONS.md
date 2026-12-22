@@ -20,61 +20,26 @@ Review failures log a safe category (HTTP status, connection/read failure, or re
 
 ### Automatic recovery of delivery 403s
 
-Starting with Bridge 1.0.3, a task notification rejected by `POST messages` with
-403 is preserved and isolated automatically. Bridge sends `DELIVERY_STATUS`
-notifications to the same blue session: `RECOVERING`, then `CHANNEL_RECOVERED`
-after the Hub accepts a short notification. This repairs head-of-line blocking;
-the original message remains pending locally, the rejection's root cause can
-remain unknown, and neither task success nor blue processing is implied.
-Other normal task results can then continue through the outbox.
+Bridge 1.0.3+ preserves and isolates messages rejected by `POST messages` with
+403, then sends short `DELIVERY_STATUS` notices to the same blue session.
+RECOVERING reports isolation; CHANNEL_RECOVERED follows Hub acceptance of a short
+notice. The original stays unsent in outbox with a verified copy in delivery_holds;
+retrieve a bounded saved-evidence summary rather than replaying the task or body.
+Channel recovery does not establish the 403 root cause or task success.
 
-The original row stays unsent and unchanged. A complete copy, original row ID,
-timestamps and SHA-256 are saved in the session's `bridge.sqlite3`, in
-`delivery_holds`. Read-back verification precedes committing isolation and its
-notice together. Backup/verification failure rolls back, retains the original,
-and raises a local alarm without exiting Bridge or cancelling other tasks.
-Only that message backs off for 300 seconds in the current process; other
-messages continue. Restart preserves the original but resets this process-local
-backup-failure cooldown. Stable notification IDs and retry state live in `delivery_notices`.
-Task execution, inbox and deduplication records stay intact; commands never rerun.
+Notices use delivery_notices with stable IDs and persisted retry budgets, retaining
+the configured delivery mode. Failed or deferred notices do not block other
+messages. RECOVERING and CHANNEL_RECOVERED each get three fast attempts, separated
+by 5 and 30 seconds on main-loop ticks. Exhaustion queues one NEEDS_HUMAN per held
+message for passive delivery every 300 seconds; the final notice then reuses its
+identity and consumed budget. Full channel failure leaves local alarms and pending
+notices until connectivity returns. Auth, OPEN and inbound errors are not isolated.
 
-Short notifications have their own durable send lane, retaining the configured
-Hub/session and delivery mode. Failure or backoff does not gate normal messages
-or other tasks' due notices. Each tick gives ordinary messages and notices
-separate bounded send opportunities; individual HTTP calls still observe the
-network timeout. Both RECOVERING and the final CHANNEL_RECOVERED have three fast
-attempts with 5- and 30-second delays, serviced on the next main loop tick.
-Exhaustion creates at most one NEEDS_HUMAN per held message, probed every 300
-seconds. Once it is accepted, the final notice is sent using its original ID,
-body and consumed budget; an exhausted final notice stays on 300-second backoff,
-without cycling failure notices or resetting fast retries. Restart preserves
-the durable notification budget. Once connectivity returns, the failure notice
-and channel-recovered notice are delivered. Total
-channel rejection cannot be reported immediately to blue and is never labelled
-as delivered. Auth, startup OPEN and inbound 403s are not isolated.
-
-For a missing result, blue should issue a new read-only EXEC to extract a small
-summary from the original execution receipts or held record, correlating it with
-the original task. Do not replay the command or resend the rejected bulk body.
-After stopping the same-session Bridge, `status <session-id>` reports
-`held_outbox` and `pending_delivery_notices`; `pending_outbox` includes held
-originals. Keep archival bodies in green, and retain the state directory.
-
-Automatic recovery runs inside the green Bridge under a fixed policy; blue
-receives status and retrieves evidence. The operator-directed path is retained.
-With authorization and evidence of messages 403, working inbound delivery and a
-blocked session outbox, blue can dispatch the verified backup/cleanup EXEC from
-the bundled [bridge-message-troubleshooting skill](skills/bridge-message-troubleshooting/SKILL.md)
-and its recovery script for green to execute. If
-inbound delivery is unavailable, a green-local operator must intervene.
-The legacy `recover_outbox.py` handles only outbox rows and preserves the new
-`delivery_holds` and `delivery_notices`; it does not reset notice identities or
-budgets. Inspect these states and confirm a fresh short receipt after recovery.
-An empty outbox alone does not prove complete recovery. Do not replay the task.
-Manual cleanup can overlap normal delivery: Bridge closes the selection cursor
-before network I/O and rechecks each pending record before starting its send.
-This avoids stale-snapshot writes and skips the cleared batch tail. HTTP requests
-already in flight cannot be recalled.
+Backup failure rolls back and defers only the affected message for 300 seconds
+without cancelling other work; this process-local cooldown resets on restart.
+After stopping the same-session Bridge, `status <session-id>` reports held_outbox
+and pending_delivery_notices; pending_outbox includes held originals. Retain the
+state directory and keep archival bodies in green.
 
 ### Timing diagnostics
 

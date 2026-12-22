@@ -13,10 +13,7 @@ Crosszone 用于让蓝区 AI 通过 HAPI 向绿区派发任务，由绿区 Bridg
 | 绿区 Bridge | 收发 HAPI 消息、记录状态、启动与取消任务、保存回执、校验并回传结果 |
 | 绿区 AI 或审查接口 | TASK 中进行本地判断；有审查 EXEC 中只审查已经保存的执行证据 |
 
-插件一起提供 `cross-zone-development`（日常协作及自动恢复说明）和
-[bridge-message-troubleshooting](skills/bridge-message-troubleshooting/SKILL.md)
-（人工诊断、恢复流程、下发模板和备份清理脚本）两个技能。
-蓝区使用安装了这些技能的 AI 会话，并在 HAPI 中与绿区协作。
+蓝区使用安装了 `cross-zone-development` skill 的 AI 会话，并在 HAPI 中与绿区协作。
 先确认该 AI 能读取 skill，再在同一会话中说明目标、范围、检查标准和允许的操作。
 蓝区不需要获得绿区 access key 或本机配置，也不替绿区选择 workspace。
 
@@ -398,8 +395,7 @@ Bridge 不提供操作系统或网络隔离，实际执行权限取决于绿区�
 | 启动提示已创建配置，随后退出 | 编辑插件目录的 `config.local.json`，填写真实配置后重新启动 |
 | 提示 `Another bridge owns this state directory` | 已有进程持有相同状态目录的实例锁；找到原终端使用或停止原进程，正常退出会释放锁 |
 | 找不到 Agent 可执行文件 | 检查 `agent_command` 的完整路径及本机安装，路径和参数应分别放在 JSON 数组中 |
-| HAPI 返回 401 或认证/连接 403 | 检查 access key 是否正确、是否有当前 Hub 和会话的访问权限 |
-| 任务回传 messages 403 | 1.0.3 起自动隔离被拒消息并发送恢复短通知；持续失败会在绿区告警。见[回传 403 自动恢复](OPERATIONS_CN.md#回传-403-自动恢复)，不要重跑原任务 |
+| HAPI 返回 401 或 403 | 检查 access key 是否正确、是否有当前 Hub 和会话的访问权限 |
 | 命令执行了但结果为 NEEDS_HUMAN | 查看绿区回执和日志；可能是输出不符合直返要求、审查失败或执行效果不明，不要直接重复执行 |
 | 中文乱码 | 重启新版 Bridge；让外部命令显式输出 UTF-8，Bridge 不会自动转换所有原生命令编码 |
 

@@ -1,4 +1,0 @@
-interface:
-  display_name: "Bridge 消息故障排查"
-  short_description: "区分请求未接收、执行未结束与回传故障，检查发送格式及403待发队列阻塞"
-  default_prompt: "使用 $bridge-message-troubleshooting 定位当前会话的 Bridge 消息停在哪一段，按证据修正投递或处理403回传阻塞，并验证对应回执。"
