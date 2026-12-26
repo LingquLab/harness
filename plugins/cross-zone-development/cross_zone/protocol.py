@@ -159,7 +159,7 @@ def _record_tool_call(data, pending_calls):
     tool_input = data.get("input")
     if not isinstance(call_id, str) or not call_id or not isinstance(tool_input, dict):
         return
-    if name == "Bash":
+    if name in ("Bash", "bash"):
         command = tool_input.get("command")
     elif name == "run_command":
         command = tool_input.get("CommandLine") if "CommandLine" in tool_input else tool_input.get("command")
@@ -167,6 +167,71 @@ def _record_tool_call(data, pending_calls):
         return
     if isinstance(command, str) and command:
         pending_calls[call_id] = command
+
+
+def _record_claude_tool_use(block, pending_calls):
+    if not isinstance(pending_calls, dict):
+        return
+    call_id = block.get("id")
+    name = block.get("name")
+    tool_input = block.get("input")
+    if name not in ("Bash", "bash") or not isinstance(call_id, str) or not call_id:
+        return
+    if not isinstance(tool_input, dict):
+        return
+    command = tool_input.get("command")
+    if isinstance(command, str) and command:
+        pending_calls[call_id] = command
+
+
+def _tool_result_text(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = [block["text"] for block in content
+                 if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)]
+        return "\n".join(parts)
+    return None
+
+
+def _claude_tool_result_outputs(data, pending_calls):
+    if not isinstance(pending_calls, dict):
+        return []
+    body = data.get("message")
+    if not isinstance(body, dict):
+        return []
+    blocks = body.get("content")
+    if not isinstance(blocks, list):
+        return []
+    embedded = data.get("toolUseResult")
+    outputs = []
+    for block in blocks:
+        if not isinstance(block, dict) or block.get("type") != "tool_result":
+            continue
+        call_id = block.get("tool_use_id")
+        if not isinstance(call_id, str) or call_id not in pending_calls:
+            continue
+        is_error = block.get("is_error")
+        if is_error is True:
+            pending_calls.pop(call_id, None)
+            continue
+        if is_error not in (None, False):
+            continue
+        if isinstance(embedded, dict) and embedded.get("interrupted") is True:
+            pending_calls.pop(call_id, None)
+            continue
+        stdout = None
+        if isinstance(embedded, dict) and isinstance(embedded.get("stdout"), str):
+            stdout = embedded["stdout"]
+        else:
+            stdout = _tool_result_text(block.get("content"))
+        if stdout is None:
+            continue
+        command = pending_calls[call_id]
+        found = sender_outputs(command, stdout)
+        pending_calls.pop(call_id, None)
+        outputs.extend(found)
+    return outputs
 
 
 def _paired_tool_result_outputs(data, pending_calls):
@@ -208,6 +273,10 @@ def _paired_tool_result_outputs(data, pending_calls):
                     return []
                 stdout = match["stdout"].rstrip("\r\n")
                 terminal = True
+            else:
+                # pi 的 bash 工具直接返回命令 stdout 文本，is_error 已在上面校验。
+                stdout = raw_text
+                terminal = True
     if stdout is None:
         return []
     outputs = sender_outputs(command, stdout)
@@ -217,7 +286,7 @@ def _paired_tool_result_outputs(data, pending_calls):
 
 
 def assistant_texts(message, pending_calls=None):
-    """Match HAPI's Codex/Antigravity/Claude envelopes, excluding tools and sidechains."""
+    """Match HAPI's Codex/Antigravity/Claude/pi envelopes, excluding tools and sidechains."""
     envelope = message.get("content")
     if not isinstance(envelope, dict) or envelope.get("role") != "agent":
         return []
@@ -262,11 +331,20 @@ def assistant_texts(message, pending_calls=None):
         blocks = body.get("content")
         if isinstance(blocks, str):
             return [blocks]
-        if isinstance(blocks, list) and all(
-            isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str)
-            for b in blocks
-        ):
-            return ["\n".join(b["text"] for b in blocks)]
+        if isinstance(blocks, list):
+            texts = []
+            for block in blocks:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text" and isinstance(block.get("text"), str):
+                    texts.append(block["text"])
+                elif block.get("type") == "tool_use":
+                    _record_claude_tool_use(block, pending_calls)
+            return ["\n".join(texts)] if texts else []
+    if content.get("type") == "output" and data.get("type") == "user":
+        if data.get("isMeta") is True or data.get("isCompactSummary") is True:
+            return []
+        return _claude_tool_result_outputs(data, pending_calls)
     return []
 
 
@@ -440,4 +518,5 @@ def wire(event, *, readable=False):
 def open_event():
     """Announce readiness in the HAPI conversation selected by the operator."""
     return {"protocol": PROTOCOL, "type": "OPEN", "event_id": "green-open-" + uuid.uuid4().hex,
-            "capabilities": [*CAPABILITIES, "send.codex-command.v1", "send.agy-command.v1"], "version": __version__}
+            "capabilities": [*CAPABILITIES, "send.codex-command.v1", "send.agy-command.v1",
+                             "send.claude-command.v1", "send.pi-command.v1"], "version": __version__}

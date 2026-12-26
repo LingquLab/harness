@@ -18,6 +18,11 @@
       "category": "Developer Tools"
     },
     {
+      "name": "cross-zone-development",
+      "source": "./plugins/cross-zone-development",
+      "category": "Developer Tools"
+    },
+    {
       "name": "archify",
       "source": "./plugins/archify",
       "category": "Developer Tools"

@@ -20,8 +20,8 @@ green bridge sends it as a user message after the operator runs
   "protocol": "cross-zone/v3",
   "type": "OPEN",
   "event_id": "green-open-0123456789abcdef",
-  "version": "1.0.3",
-  "capabilities": ["exec.git-session.v1", "send.codex-command.v1", "send.agy-command.v1"]
+  "version": "1.1.0",
+  "capabilities": ["exec.git-session.v1", "send.codex-command.v1", "send.agy-command.v1", "send.claude-command.v1", "send.pi-command.v1"]
 }
 ```
 ````
@@ -122,7 +122,7 @@ recovery, select safe bounded fields locally before returning output. Dispatch e
 user work, including an existing ready request when green OPEN arrives.
 
 Only after an explicit user request for TASK mode, blue sends TASK. With
-`send.codex-command.v1` (Codex) or `send.agy-command.v1` (Antigravity / `hapi agy`), follow the command sender procedure in [blue-zone.md](blue-zone.md).
+`send.codex-command.v1` (Codex), `send.agy-command.v1` (Antigravity / `hapi agy`), `send.claude-command.v1` (Claude Code), or `send.pi-command.v1` (pi), follow the command sender procedure in [blue-zone.md](blue-zone.md).
 The chat transport carries the same envelope in a top-level assistant message:
 
 ````text

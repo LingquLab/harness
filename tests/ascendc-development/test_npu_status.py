@@ -199,7 +199,7 @@ npu-smi() {
             config = pathlib.Path(temporary) / "targets.json"
             config.write_text(json.dumps({"version": 1, "targets": []}), encoding="utf-8")
             completed = subprocess.run(
-                ["python", str(SCRIPT), str(config)],
+                [sys.executable, str(SCRIPT), str(config)],
                 text=True,
                 capture_output=True,
                 check=False,
@@ -221,7 +221,7 @@ npu-smi() {
                 encoding="utf-8",
             )
             completed = subprocess.run(
-                ["python", str(SCRIPT), str(config)],
+                [sys.executable, str(SCRIPT), str(config)],
                 text=True,
                 capture_output=True,
                 check=False,
