@@ -566,6 +566,54 @@ class ExecutionBridgeTests(unittest.TestCase):
         self.assertEqual(sum(e['type'] == 'REJECTED' for _, e in self.client.sent), 0)
         self.assertEqual(self.reviewer.calls, [])
 
+    def test_claude_code_bash_tool_result_executes_ping_and_returns_pong(self):
+        from cross_zone.protocol import sender_receipt
+        event = compact_exec(execution={'interpreter': 'python', 'script': "print('pong')"})
+        script = "cross-zone-send - <<'EOF'\n" + json.dumps(event) + "\nEOF"
+        tool_use = fixtures.message(event, 1, flavor='output')
+        tool_use['content']['content']['data'] = {
+            'type': 'assistant', 'message': {'role': 'assistant', 'content': [
+                {'type': 'text', 'text': 'Running the requested check.'},
+                {'type': 'tool_use', 'id': 'toolu-cz-1', 'name': 'Bash', 'input': {'command': script}},
+            ]}}
+        tool_result = fixtures.message(event, 2, flavor='output')
+        tool_result['content']['content']['data'] = {
+            'type': 'user', 'toolUseResult': {'stdout': sender_receipt(event), 'stderr': '', 'interrupted': False},
+            'message': {'role': 'user', 'content': [
+                {'type': 'tool_result', 'tool_use_id': 'toolu-cz-1',
+                 'content': sender_receipt(event), 'is_error': False}]}}
+        self.client.rows.extend([tool_use, tool_result])
+        self.bridge.catch_up()
+        result = self.finish()
+        self.assertEqual(result['status'], 'PASS')
+        self.assertIn('pong', result['summary'])
+        self.assertEqual(result['execution'], {'status': 'EXITED', 'exit_code': 0})
+        self.assertEqual(sum(e['type'] == 'REJECTED' for _, e in self.client.sent), 0)
+        self.assertEqual(self.reviewer.calls, [])
+
+    def test_pi_bash_tool_result_executes_ping_and_returns_pong(self):
+        from cross_zone.protocol import sender_receipt
+        event = compact_exec(execution={'interpreter': 'python', 'script': "print('pong')"})
+        script = "cross-zone-send - <<'EOF'\n" + json.dumps(event) + "\nEOF"
+        tool_call = fixtures.message(event, 1)
+        tool_call['content']['content']['data'] = {
+            'type': 'tool-call', 'name': 'bash', 'callId': 'pi-call-1',
+            'input': {'command': script}, 'status': 'in_progress',
+        }
+        tool_result = fixtures.message(event, 2)
+        tool_result['content']['content']['data'] = {
+            'type': 'tool-call-result', 'callId': 'pi-call-1', 'is_error': False,
+            'output': sender_receipt(event),
+        }
+        self.client.rows.extend([tool_call, tool_result])
+        self.bridge.catch_up()
+        result = self.finish()
+        self.assertEqual(result['status'], 'PASS')
+        self.assertIn('pong', result['summary'])
+        self.assertEqual(result['execution'], {'status': 'EXITED', 'exit_code': 0})
+        self.assertEqual(sum(e['type'] == 'REJECTED' for _, e in self.client.sent), 0)
+        self.assertEqual(self.reviewer.calls, [])
+
     def test_failed_direct_exec_returns_redacted_stderr_and_traceback(self):
         script = (
             "import sys\n"

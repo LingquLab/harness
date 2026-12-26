@@ -311,6 +311,115 @@ class CommandSendTests(unittest.TestCase):
         }}}
         self.assertEqual([parse(t) for t in assistant_texts(settled_row)], [event])
 
+    def test_claude_code_bash_tool_use_and_result_are_consumed(self):
+        event = general_task()
+        body = json.dumps(event)
+        script = f"cross-zone-send - <<'EOF'\n{body}\nEOF"
+        receipt = sender_receipt(event)
+
+        def row(data):
+            return {"content": {"role": "agent", "content": {"type": "output", "data": data}}}
+
+        def assistant(*blocks, **extra):
+            return row({"type": "assistant", "message": {
+                "role": "assistant", "content": list(blocks)}, **extra})
+
+        def result(call_id, content, **extra):
+            return row({"type": "user", "message": {"role": "user", "content": [
+                {"type": "tool_result", "tool_use_id": call_id, "content": content, **extra}]}})
+
+        pending = {}
+        call = {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": script}}
+        self.assertEqual(assistant_texts(assistant({"type": "text", "text": "Running the check."}, call),
+                                         pending_calls=pending), ["Running the check."])
+        self.assertEqual(pending, {"toolu_1": script})
+
+        # Claude's embedded toolUseResult stdout is preferred over combined content.
+        done = row({"type": "user", "toolUseResult": {"stdout": receipt, "stderr": "", "interrupted": False},
+                    "message": {"role": "user", "content": [
+                        {"type": "tool_result", "tool_use_id": "toolu_1", "content": receipt, "is_error": False}]}})
+        self.assertEqual([parse(t) for t in assistant_texts(done, pending_calls=pending)], [event])
+        self.assertEqual(pending, {})
+        self.assertEqual(assistant_texts(done, pending_calls=pending), [])
+
+        # Text-block content arrays work without toolUseResult.
+        for call_id, content in (("toolu-2", receipt), ("toolu-3", [{"type": "text", "text": receipt}])):
+            assistant_texts(assistant({"type": "tool_use", "id": call_id, "name": "Bash",
+                                       "input": {"command": script}}), pending_calls=pending)
+            self.assertEqual([parse(t) for t in assistant_texts(result(call_id, content),
+                                                                 pending_calls=pending)], [event])
+
+        # Rejected cases: failed exit, interrupted, non-Bash tool, sidechain/child scope.
+        for call_data, result_data in (
+            (assistant({"type": "tool_use", "id": "fail-1", "name": "Bash", "input": {"command": script}}),
+             result("fail-1", receipt, is_error=True)),
+            (assistant({"type": "tool_use", "id": "fail-2", "name": "Bash", "input": {"command": script}}),
+             row({"type": "user", "toolUseResult": {"stdout": receipt, "interrupted": True},
+                  "message": {"role": "user", "content": [
+                      {"type": "tool_result", "tool_use_id": "fail-2", "content": receipt}]}})),
+            (assistant({"type": "tool_use", "id": "fail-3", "name": "Read", "input": {"command": script}}),
+             result("fail-3", receipt)),
+            (assistant({"type": "tool_use", "id": "fail-4", "name": "Bash", "input": {"command": script}},
+                       isSidechain=True), result("fail-4", receipt)),
+            (assistant({"type": "tool_use", "id": "fail-5", "name": "Bash", "input": {"command": script}},
+                       parentToolUseId="toolu-parent"), result("fail-5", receipt)),
+            (assistant({"type": "tool_use", "id": "fail-6", "name": "Bash",
+                        "input": {"command": "cross-zone-send - < /tmp/request.json"}}), result("fail-6", receipt)),
+        ):
+            scoped_pending = {}
+            assistant_texts(call_data, pending_calls=scoped_pending)
+            self.assertEqual(assistant_texts(result_data, pending_calls=scoped_pending), [])
+
+    def test_pi_bash_tool_call_and_plain_result_are_consumed(self):
+        event = general_task()
+        body = json.dumps(event)
+        script = f"cross-zone-send - <<'EOF'\n{body}\nEOF"
+        receipt = sender_receipt(event)
+
+        def row(data):
+            return {"content": {"role": "agent", "content": {"type": "codex", "data": data}}}
+
+        pending = {}
+        call = row({"type": "tool-call", "name": "bash", "callId": "pi-1",
+                    "input": {"command": script}, "status": "in_progress"})
+        self.assertEqual(assistant_texts(call, pending_calls=pending), [])
+        self.assertEqual(pending, {"pi-1": script})
+
+        # pi returns plain stdout text with is_error=false.
+        done = row({"type": "tool-call-result", "callId": "pi-1", "is_error": False, "output": receipt})
+        self.assertEqual([parse(t) for t in assistant_texts(done, pending_calls=pending)], [event])
+        self.assertEqual(pending, {})
+        self.assertEqual(assistant_texts(done, pending_calls=pending), [])
+
+        # File-mode envelope stdout also matches.
+        file_event = general_task(event_id="blue-file-1")
+        file_script = "cross-zone-send /tmp/request.json"
+        file_call = row({"type": "tool-call", "name": "bash", "callId": "pi-file",
+                         "input": {"command": file_script}, "status": "in_progress"})
+        assistant_texts(file_call, pending_calls=pending)
+        file_done = row({"type": "tool-call-result", "callId": "pi-file", "is_error": False,
+                         "output": wire(file_event) + "\n"})
+        self.assertEqual([parse(t) for t in assistant_texts(file_done, pending_calls=pending)], [file_event])
+
+        # Rejected cases: failed exit, non-bash tool, sidechain/child scope, mismatched output.
+        for call_data, result_data in (
+            (row({"type": "tool-call", "name": "bash", "callId": "fail-1",
+                  "input": {"command": script}, "status": "in_progress"}),
+             row({"type": "tool-call-result", "callId": "fail-1", "is_error": True, "output": receipt})),
+            (row({"type": "tool-call", "name": "read", "callId": "fail-2",
+                  "input": {"command": script}, "status": "in_progress"}),
+             row({"type": "tool-call-result", "callId": "fail-2", "is_error": False, "output": receipt})),
+            (row({"type": "tool-call", "name": "bash", "callId": "fail-3",
+                  "input": {"command": script}, "status": "in_progress", "isSidechain": True}),
+             row({"type": "tool-call-result", "callId": "fail-3", "is_error": False, "output": receipt})),
+            (row({"type": "tool-call", "name": "bash", "callId": "fail-4",
+                  "input": {"command": script}, "status": "in_progress"}),
+             row({"type": "tool-call-result", "callId": "fail-4", "is_error": False, "output": "different"})),
+        ):
+            scoped_pending = {}
+            assistant_texts(call_data, pending_calls=scoped_pending)
+            self.assertEqual(assistant_texts(result_data, pending_calls=scoped_pending), [])
+
     def test_file_mode_rejects_oversized_stdout_envelope(self):
         big_exec = {
             "protocol": "cross-zone/v3",

@@ -63,14 +63,20 @@ than assuming task IDs isolate resources. Follow the protocol's scheduling rules
 
 All v3 messages omit `target`; the current HAPI session supplies the binding.
 Check the green OPEN Bridge version, then dispatch existing authorized work if ready; otherwise wait.
-When green OPEN advertises `send.codex-command.v1` in a Codex session, or
+When green OPEN advertises `send.codex-command.v1` in a Codex session,
 `send.agy-command.v1` in an Antigravity (`hapi agy`) session (Bridge 0.9.11+),
+`send.claude-command.v1` in a Claude Code session (Bridge 1.1.0+), or
+`send.pi-command.v1` in a pi session (Bridge 1.1.0+),
 prefer inline heredoc stdin on Bridge and sender 0.9.7 or later: pass the
 authorized TASK/EXEC/ANSWER/CANCEL JSON object directly with
 `cross-zone-send - <<'EOF'`, the JSON body, then `EOF` on its own line. In
 Antigravity, run it through `run_command`; Bridge 0.9.11+ pairs `tool-call` and
 `tool-call-result` by `callId` and ignores unfinished streaming text snapshots
-(`live`/`streamSnapshot`). The sender prints one `validated <sha256>` receipt
+(`live`/`streamSnapshot`). In Claude Code, run it through the `Bash` tool;
+Bridge 1.1.0+ pairs assistant `tool_use` with user `tool_result` by
+`tool_use_id` and ignores sidechain entries. In pi, run it through the `bash`
+tool; Bridge 1.1.0+ pairs `tool-call` and `tool-call-result` by `callId` and
+accepts pi's plain-text stdout result. The sender prints one `validated <sha256>` receipt
 per request without duplicating the request in stdout; this confirms local
 validation only, and green execution is confirmed by RESULT. Keep the command
 output in the command interaction; do not paste the envelope into chat or send

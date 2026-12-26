@@ -6,7 +6,7 @@ Run checks in a protected green environment while continuing development in blue
 
 ## Get started
 
-Install with `codex plugin add cross-zone-development@lingqulab`. For Antigravity (`hapi agy`) in blue, copy `plugins/cross-zone-development/skills/cross-zone-development` into `~/.gemini/config/skills/cross-zone-development` (or `.agents/skills/cross-zone-development`), install `cross-zone-send` via `python -m pip install ./plugins/cross-zone-development`, and use Bridge 0.9.11+ (`send.agy-command.v1`). In green, prepare Windows with Python 3.11+, Git for Windows and CodeAgentCLI, and copy the plugin to an approved local location. Copy `config.windows.json` to `config.local.json` and configure the HAPI access key; keep this file private.
+Install with `codex plugin add cross-zone-development@lingqulab`, or in Claude Code run `/plugin install cross-zone-development@lingqulab`. For Antigravity (`hapi agy`) in blue, copy `plugins/cross-zone-development/skills/cross-zone-development` into `~/.gemini/config/skills/cross-zone-development` (or `.agents/skills/cross-zone-development`); for pi, copy it into `~/.pi/agent/skills/cross-zone-development` (or `.pi/skills/cross-zone-development`). Install `cross-zone-send` via `python -m pip install ./plugins/cross-zone-development`, and use Bridge 1.1.0+ for Claude Code (`send.claude-command.v1`) and pi (`send.pi-command.v1`) command sending, or Bridge 0.9.11+ for Antigravity (`send.agy-command.v1`). In green, prepare Windows with Python 3.11+, Git for Windows and CodeAgentCLI, and copy the plugin to an approved local location. Copy `config.windows.json` to `config.local.json` and configure the HAPI access key; keep this file private.
 
 From the approved green task workspace, start the Bridge:
 

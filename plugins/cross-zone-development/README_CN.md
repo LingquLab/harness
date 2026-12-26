@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-使用 `codex plugin add cross-zone-development@lingqulab` 安装；在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 复制到 `~/.gemini/config/skills/cross-zone-development`（或项目 `.agents/skills/cross-zone-development`）。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
+使用 `codex plugin add cross-zone-development@lingqulab` 安装，或在 Claude Code 中运行 `/plugin install cross-zone-development@lingqulab`。在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 复制到 `~/.gemini/config/skills/cross-zone-development`（或项目 `.agents/skills/cross-zone-development`）；在 pi 蓝区使用时，复制到 `~/.pi/agent/skills/cross-zone-development`（或项目 `.pi/skills/cross-zone-development`）。安装 `cross-zone-send` 可运行 `python -m pip install ./plugins/cross-zone-development`。Claude Code（`send.claude-command.v1`）和 pi（`send.pi-command.v1`）命令发送需要 Bridge 1.1.0 或更新版本，Antigravity（`send.agy-command.v1`）需要 Bridge 0.9.11 或更新版本。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
 
 从绿区授权的任务工作目录启动 Bridge：
 
@@ -20,7 +20,7 @@ Bridge 从会话网址提取 UUID，并优先连接该网址对应的 Hub 地址
 
 ## 蓝区通过命令发送
 
-绿区升级到 0.9.7 并在原会话重新 open 后，会公布 `send.codex-command.v1`；升级到 0.9.11 或更新版本后，还会公布 `send.agy-command.v1`，支持 Antigravity（`hapi agy`）通过 `run_command`（按 `callId` 关联 `tool-call` 与 `tool-call-result`）发送命令，同时忽略未定稿的流式文本快照（`live`/`streamSnapshot`）。
+绿区升级到 0.9.7 并在原会话重新 open 后，会公布 `send.codex-command.v1`；升级到 0.9.11 或更新版本后，还会公布 `send.agy-command.v1`，支持 Antigravity（`hapi agy`）通过 `run_command`（按 `callId` 关联 `tool-call` 与 `tool-call-result`）发送命令，同时忽略未定稿的流式文本快照（`live`/`streamSnapshot`）。升级到 1.1.0 或更新版本后，还会公布 `send.claude-command.v1` 和 `send.pi-command.v1`：Claude Code 通过 `Bash` 工具发送，Bridge 按 `tool_use_id` 关联 assistant `tool_use` 与 user `tool_result` 并忽略 sidechain；pi 通过 `bash` 工具发送，Bridge 按 `callId` 关联 `tool-call` 与纯文本 `tool-call-result`。
 蓝区在 Python 环境中运行 `python -m pip install ./plugins/cross-zone-development`，
 确保 `cross-zone-send` 在 PATH 中。两端均为 0.9.7 或更新版本时，优先使用内联 heredoc
 `cross-zone-send - <<'EOF'` 直接传入 JSON，单独一行写 `EOF`；每个请求使用独立的 heredoc，
