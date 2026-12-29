@@ -39,7 +39,7 @@ Hub 已接受短通知。原消息保持未发送，完整副本经核验后保�
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 1.1.0。对比 `Worker finished` 与 `Worker collect` 的时间，
+当前 Bridge 版本号为 1.1.1。对比 `Worker finished` 与 `Worker collect` 的时间，
 可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers` 和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。
@@ -220,7 +220,8 @@ Bridge 一次读取证据，三份文件合计最多 64 KiB，必须为 UTF-8；
 接口只请求一次，不跟随重定向、不重试接口、不切换 CLI、不重跑命令。审查报错或仅
 审查阶段超时且总任务仍有时间时，自动用 `ai_review=false` 对同一份已保存输出尝试一次
 直返。成功时标记 `AI_REVIEW_FALLBACK`，明确没有 AI 审查；仍须满足退出码为零、
-stdout 为不超过 65536 字节的 UTF-8、stderr 为空、凭据及最终结果大小校验，否则扣留输出。
+stdout 为不超过 65536 字节的 UTF-8、stderr 为空，并通过凭据及最终结果大小校验。
+命令非零退出时，RESULT 返回 FAIL，并在 detail 中附上限长、脱敏的 stderr 片段。
 检查条件须写入命令断言，降级 PASS 不代表 AI 判断通过。有效的 FAIL/BLOCKED 等审查
 结论不触发降级；取消、总任务超时和执行效果不明也不会变成成功。已发出的请求
 可能在服务端继续完成，但取消或到期后的响应不会保存或导出。等待时间同时受本地配置
