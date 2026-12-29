@@ -20,7 +20,7 @@ green bridge sends it as a user message after the operator runs
   "protocol": "cross-zone/v3",
   "type": "OPEN",
   "event_id": "green-open-0123456789abcdef",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "capabilities": ["exec.git-session.v1", "send.codex-command.v1", "send.agy-command.v1", "send.claude-command.v1", "send.pi-command.v1"]
 }
 ```
