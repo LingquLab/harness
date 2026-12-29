@@ -99,7 +99,7 @@ class DirectExecutor:
                       "START_FAILED": "BLOCKED", "NOT_STARTED": "BLOCKED",
                       "EXECUTION_ERROR": "NEEDS_HUMAN"}.get(execution["status"], "FAIL")
             detail = "Direct command did not exit successfully; stdout remains green-local."
-            if status == "FAIL" and execution["status"] == "EXITED" and not request.get("ai_review", False):
+            if status == "FAIL" and execution["status"] == "EXITED":
                 excerpt = _failure_stderr(stderr)
                 if excerpt:
                     detail += "\nCaptured stderr:\n" + excerpt
@@ -288,6 +288,8 @@ class DirectExecutor:
                 direct["output"]["summary"] = "AI review failed; saved-output fallback. " + direct["output"]["summary"]
                 direct["output"]["error_code"] = "AI_REVIEW_FALLBACK"
                 direct["ai_review_fallback"] = True
+            elif direct["status"] == "FAIL":
+                direct["detail"] = "AI review failed; saved-output fallback (no AI review). " + direct["detail"]
             else:
                 direct["detail"] = "AI review failed; direct fallback from saved output was withheld. " + direct["detail"]
             return direct

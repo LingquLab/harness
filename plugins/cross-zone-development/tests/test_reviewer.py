@@ -321,6 +321,31 @@ class ReviewAPITests(unittest.TestCase):
         finally:
             bridge.close()
 
+    def test_failed_review_returns_redacted_stderr_to_hapi_on_nonzero_exit(self):
+        self.status = 500
+        client = fixtures.FakeClient()
+        bridge = Bridge(self.cfg, client, fixtures.FakeAgent())
+        try:
+            bridge.bind()
+            event = exec_task(execution={"interpreter": "python", "script":
+                              "import sys; print('private stdout'); "
+                              "raise SystemExit('command failed password=hidden')"})
+            client.rows.append(fixtures.message(event, 1))
+            bridge.catch_up()
+            self.finish(bridge)
+            bridge.flush()
+            result = client.sent[-1][1]
+            self.assertEqual(result["type"], "RESULT")
+            self.assertEqual(result["status"], "FAIL")
+            self.assertEqual(result["reason"], "direct_execution_failed")
+            self.assertEqual(result["execution"], {"status": "EXITED", "exit_code": 1})
+            self.assertIn("no AI review", result["detail"])
+            self.assertIn("command failed [REDACTED]", result["detail"])
+            self.assertNotIn("hidden", json.dumps(result))
+            self.assertNotIn("private stdout", json.dumps(result))
+        finally:
+            bridge.close()
+
     def test_failed_review_fallback_accepts_expanded_output_budget(self):
         self.status = 500
         event = exec_task(execution={"interpreter": "python", "script":

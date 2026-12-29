@@ -267,8 +267,8 @@ model output or exceptions) and local review timeout automatically attempt
 `ai_review=false` once using the same saved stdout/stderr, while total task time
 remains. A successful direct fallback is labelled `AI_REVIEW_FALLBACK` and has
 no AI-review claim. It must pass direct-mode zero-exit, 65536-byte UTF-8 stdout,
-empty stderr, credential and final envelope checks. Failure still withholds
-output. Assert required conditions in the command; fallback PASS is not an AI
+empty stderr, credential and final envelope checks. A nonzero exit returns FAIL
+with a bounded, credential-redacted stderr excerpt in RESULT detail. Assert required conditions in the command; fallback PASS is not an AI
 assessment. Valid negative reviews, total expiry and cancellation keep their outcome. A request already sent may
 finish on the server after cancellation; its late response is discarded and is
 never saved or exported. The timeout is bounded by both local configuration and
