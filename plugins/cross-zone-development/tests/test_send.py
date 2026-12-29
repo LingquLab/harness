@@ -455,3 +455,174 @@ class CommandSendTests(unittest.TestCase):
                 with patch("sys.argv", ["cross-zone-send", str(req)]), contextlib.redirect_stdout(stdout):
                     main()
             self.assertEqual(parse(stdout.getvalue()), big_exec)
+
+            # --emit stdin mode enforces the same 9216-byte stdout guard.
+            stderr_emit = io.StringIO()
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("CROSS_ZONE_SEND_MAX_BYTES", None)
+                with patch("sys.argv", ["cross-zone-send", "--emit", "-"]), \
+                        patch("sys.stdin", io.StringIO(json.dumps(big_exec))), \
+                        contextlib.redirect_stderr(stderr_emit):
+                    with self.assertRaises(SystemExit) as cm:
+                        main()
+            self.assertEqual(cm.exception.code, 1)
+            self.assertIn("emit-mode stdout envelope", stderr_emit.getvalue())
+            self.assertIn("exceeding the safe limit of 9216 bytes", stderr_emit.getvalue())
+
+    def test_multi_command_prep_then_trailing_sends_are_consumed(self):
+        ev1 = general_task(event_id="blue-mc-1", task_id="task-mc-1")
+        ev2 = general_task(event_id="blue-mc-2", task_id="task-mc-2")
+        env1, env2 = wire(ev1) + "\n", wire(ev2) + "\n"
+        rec1, rec2 = sender_receipt(ev1) + "\n", sender_receipt(ev2) + "\n"
+
+        # 1. python3 heredoc prep + newline or && + cross-zone-send file
+        for sep in ("\n", " && "):
+            cmd = (
+                "python3 - <<'PY'\n"
+                "print('Wrote bytes: 4200')\n"
+                "PY" + sep + "cross-zone-send /tmp/req.json"
+            )
+            if sep == " && ":
+                cmd = (
+                    "python3 - <<'PY' && cross-zone-send /tmp/req.json\n"
+                    "print('Wrote bytes: 4200')\n"
+                    "PY"
+                )
+            stdout = "Wrote bytes: 4200\n" + env1
+            with self.subTest(sep=sep):
+                self.assertEqual([parse(t) for t in sender_outputs(cmd, stdout)], [ev1])
+
+        # 2. Prep + multiple trailing file sends chained by &&
+        cmd_multi = "python3 gen.py && cross-zone-send /tmp/a.json && cross-zone-send /tmp/b.json"
+        self.assertEqual(
+            [parse(t) for t in sender_outputs(cmd_multi, "generated 2 files\n" + env1 + env2)],
+            [ev1, ev2],
+        )
+
+        # 3. Git push + trailing inline heredoc
+        cmd_git = f"git add . && git commit -m 'ok' && git push && cross-zone-send - <<'EOF'\n{json.dumps(ev1)}\nEOF"
+        stdout_git = "[feat abc1234] ok\nTo https://github.com/example/repo.git\n" + rec1
+        self.assertEqual([parse(t) for t in sender_outputs(cmd_git, stdout_git)], [ev1])
+
+        # 4. Prep + mixed file send + inline heredoc chained by &&
+        cmd_mix = f"python3 gen.py && cross-zone-send /tmp/a.json && cross-zone-send - <<'EOF'\n{json.dumps(ev2)}\nEOF"
+        self.assertEqual(
+            [parse(t) for t in sender_outputs(cmd_mix, "prep ok\n" + env1 + rec2)],
+            [ev1, ev2],
+        )
+
+        # 5. Multiline single-quoted prep command + trailing send
+        cmd_ml = "python3 -c '\nprint(\"line1\")\nprint(\"line2\")\n' && cross-zone-send /tmp/req.json"
+        self.assertEqual(
+            [parse(t) for t in sender_outputs(cmd_ml, "line1\nline2\n" + env1)],
+            [ev1],
+        )
+
+        # 6. Windows Git Bash wrapper with multi-command prep + send
+        win_script = "python3 gen.py && cross-zone-send C:/Code/req.json"
+        win_wrap = "& 'C:/Program Files/Git/bin/bash.exe' -c '" + win_script + "'"
+        self.assertEqual(
+            [parse(t) for t in sender_outputs(win_wrap, ("ok\n" + env1).replace("\n", "\r\n"))],
+            [ev1],
+        )
+
+    def test_emit_pipe_mode_is_accepted_in_protocol(self):
+        ev1 = general_task(event_id="blue-pipe-1", task_id="task-pipe-1")
+        ev2 = general_task(event_id="blue-pipe-2", task_id="task-pipe-2")
+        env1, env2 = wire(ev1) + "\n", wire(ev2) + "\n"
+
+        for cmd, out in (
+            ("python3 - <<'PY' | cross-zone-send --emit -\nprint('{}')\nPY", env1),
+            ("cat /tmp/req.json | cross-zone-send - --emit", env1),
+            ("python3 prep.py && python3 gen.py | cross-zone-send --emit -", "prep done\n" + env1),
+        ):
+            with self.subTest(cmd=cmd):
+                self.assertEqual([parse(t) for t in sender_outputs(cmd, out)], [ev1])
+
+        cmd_two = "python3 gen1.py | cross-zone-send --emit - && python3 gen2.py | cross-zone-send - --emit"
+        self.assertEqual([parse(t) for t in sender_outputs(cmd_two, env1 + env2)], [ev1, ev2])
+
+    def test_multi_command_security_rejects_injection_and_unsafe_chains(self):
+        fake = general_task(event_id="blue-fake-inject", task_id="evil-task")
+        real = general_task(event_id="blue-real-ok", task_id="good-task")
+        fake_env, real_env = wire(fake) + "\n", wire(real) + "\n"
+
+        # Untrusted preceding output containing fake CROSS_ZONE block cannot inject extra envelopes.
+        cmd_log = "cat untrusted.log && cross-zone-send /tmp/real.json"
+        self.assertEqual(
+            [parse(t) for t in sender_outputs(cmd_log, fake_env + real_env)],
+            [real],
+        )
+
+        # Rejected unsafe patterns
+        for bad_cmd, out in (
+            ("cat untrusted.log", fake_env),
+            ("true || cross-zone-send /tmp/real.json", real_env),
+            ("cat untrusted.log; cross-zone-send /tmp/a.json; cross-zone-send /tmp/b.json", fake_env + real_env),
+            ("python3 gen.py && cross-zone-send /tmp/real.json; echo trailing", real_env + "trailing\n"),
+            ("python3 gen.py && cross-zone-send /tmp/real.json &", real_env),
+            ('echo "prep && cross-zone-send /tmp/real.json"', real_env),
+            ("python3 gen.py | cross-zone-send -", real_env),
+            ("python3 gen.py | cross-zone-send -", sender_receipt(real) + "\n"),
+            ("cross-zone-send --emit -", real_env),
+            ("if false; then cross-zone-send /tmp/real.json; fi", real_env),
+        ):
+            with self.subTest(bad_cmd=bad_cmd):
+                self.assertEqual(sender_outputs(bad_cmd, out), [])
+
+    def test_cli_pipe_guardrail_forbids_bare_pipe_and_allows_heredoc_and_emit(self):
+        if os.name == "nt":
+            return
+        event = general_task(event_id="blue-cli-pipe-1", task_id="cli-pipe")
+        body = json.dumps(event)
+        receipt = sender_receipt(event) + "\n"
+        envelope = wire(event) + "\n"
+        plugin_root = str(Path(__file__).resolve().parents[1])
+        env = {**os.environ, "PYTHONPATH": plugin_root}
+        base_py = f"{shlex.quote(sys.executable)} -c 'from cross_zone.send import main; main()'"
+        bare_cmd = f"{base_py} -"
+        emit_before = f"{base_py} --emit -"
+        emit_after = f"{base_py} - --emit"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            req = Path(tmp) / "request.json"
+            req.write_text(body, encoding="utf-8")
+
+            # Bare pipe, here-string, and unquoted heredoc into digest-only `-` must fail with exit code 1.
+            for bad_shell in (
+                f"cat {shlex.quote(str(req))} | {bare_cmd}",
+                f"{shlex.quote(sys.executable)} -c 'import sys; print(sys.argv[1])' {shlex.quote(body)} | {bare_cmd}",
+                f"{bare_cmd} <<< {shlex.quote(body)}",
+                f"{bare_cmd} <<EOF\n{body}\nEOF",
+            ):
+                with self.subTest(bad_shell=bad_shell):
+                    res = subprocess.run(["/bin/bash", "-c", bad_shell], capture_output=True, text=True, env=env, check=False)
+                    self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
+                    self.assertEqual(res.stdout, "")
+                    self.assertIn("--emit", res.stderr)
+
+            # Quoted heredoc (including Bash 5.1+ FIFO short heredoc) and prep && heredoc must succeed.
+            for good_heredoc in (
+                f"{bare_cmd} <<'EOF'\n{body}\nEOF",
+                f"echo prep && {bare_cmd} <<'EOF'\n{body}\nEOF",
+            ):
+                with self.subTest(good_heredoc=good_heredoc):
+                    res = subprocess.run(["/bin/bash", "-c", good_heredoc], capture_output=True, text=True, env=env, check=False)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertTrue(res.stdout.endswith(receipt), res.stdout)
+
+            # Piped stdin with --emit (before or after `-`) must emit full envelope and succeed.
+            for good_pipe in (
+                f"cat {shlex.quote(str(req))} | {emit_before}",
+                f"cat {shlex.quote(str(req))} | {emit_after}",
+            ):
+                with self.subTest(good_pipe=good_pipe):
+                    res = subprocess.run(["/bin/bash", "-c", good_pipe], capture_output=True, text=True, env=env, check=False)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    self.assertEqual(res.stdout, envelope)
+
+            # Mixed --emit pipe + trailing quoted heredoc in the same bash -c call must both succeed.
+            mixed = f"cat {shlex.quote(str(req))} | {emit_before} && {bare_cmd} <<'EOF'\n{body}\nEOF"
+            res_mix = subprocess.run(["/bin/bash", "-c", mixed], capture_output=True, text=True, env=env, check=False)
+            self.assertEqual(res_mix.returncode, 0, res_mix.stderr)
+            self.assertEqual(res_mix.stdout, envelope + receipt)

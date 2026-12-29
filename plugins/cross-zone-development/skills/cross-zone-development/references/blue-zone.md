@@ -82,12 +82,16 @@ validation only, and green execution is confirmed by RESULT. Keep the command
 output in the command interaction; do not paste the envelope into chat or send
 it twice.
 
-**禁止使用 `cross-zone-send - < 本地文件`（以及 `cat 本地文件 | cross-zone-send -` 等本地文件输入重定向/管道模式）**：
-这种写法的命令里没有请求正文，标准输入模式又只输出校验哈希，绿区 Bridge 看不到完整请求；
-从 0.9.11 起 `cross-zone-send -` 也会直接拒绝本地文件重定向。
-**如果需要使用本地文本文件或较长脚本，改用 Git 模式**（见 [session-scripts.md](session-scripts.md)，
-用 `scripts/publish-session-script --file ...` 发布到 `CrossZoneScript` 会话分支，再用短小的
-`cross-zone-send - <<'EOF'` 发送 pinned commit 引用）。
+**禁止使用 `cross-zone-send - < 本地文件` 以及不带 `--emit` 的任何管道写法（如 `cat 本地文件 | cross-zone-send -`、`python3 ... | cross-zone-send -`、`echo ... | cross-zone-send -`）**：
+这种写法的命令里没有字面请求正文，默认标准输入模式又只输出 `validated <sha256>` 校验哈希，绿区 Bridge 看不到完整请求；
+从 0.9.11 起 `cross-zone-send -` 拒绝本地文件重定向，从 1.2.0 起也会直接拒绝不带 `--emit` 的管道输入（同时保留对 Bash 5.1+ 短 `<<'EOF'` heredoc 的兼容）。
+* **若载荷 `<= 9216` 字节且希望在单次 shell 调用内动态生成并发送**（需 Bridge 与 sender `1.2.0+`，`OPEN` 宣告 `send.multi-command.v1`）：
+  * 可使用管道全文模式：`python3 - <<'PY' ... PY | cross-zone-send --emit -`；
+  * 或前置准备命令 + 尾部发送：`python3 - <<'PY' ... PY && cross-zone-send /tmp/request.json`（也支持 `git push ... && cross-zone-send - <<'EOF' ... EOF`）。
+  * 多命令约束：所有 `cross-zone-send` 必须位于命令序列最末尾，后面不得跟其他命令；不得用 `||` 或后台 `&` 接入发送命令；前置命令后若连续发送多条请求，后续发送之间必须用 `&&` 串联。
+* **若载荷超过 9216 字节、或需要复用本地文本文件与长脚本，改用 Git 模式**（见 [session-scripts.md](session-scripts.md)，
+  用 `scripts/publish-session-script --file ...` 发布到 `CrossZoneScript` 会话分支，再用短小的
+  `cross-zone-send - <<'EOF'` 发送 pinned commit 引用）。
 
 Only when targeting an older Bridge (< 0.9.7) or explicitly using file-path mode,
 write the JSON object to a blue-local file with a simple path (letters, digits,
@@ -237,4 +241,4 @@ or report the specific blocker; do not loop the same failing command. Automatic
 Bridge fallback still uses saved output once and never reruns the operation.
 
 For commit-pinned Git scripts, see [session-scripts.md](session-scripts.md).
-Use inline EXEC for short one-off commands; reusable scripts or local text files belong in Git mode (CrossZoneScript), never `cross-zone-send - < file`.
+Use inline EXEC for short one-off commands; reusable scripts or payloads over 9216 bytes belong in Git mode (CrossZoneScript). Never use `cross-zone-send - < file` or bare `... | cross-zone-send -` without `--emit`.

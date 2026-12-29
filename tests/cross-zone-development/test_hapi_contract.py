@@ -44,7 +44,7 @@ class HapiContractTest(unittest.TestCase):
             "session_url": "sessions/01234567-89ab-cdef-0123-456789abcdef",
         })
         self.assertNotIn("session_url", validate_open(open_event()))
-        for capability in ("send.agy-command.v1", "send.claude-command.v1", "send.pi-command.v1"):
+        for capability in ("send.agy-command.v1", "send.claude-command.v1", "send.pi-command.v1", "send.multi-command.v1"):
             self.assertIn(capability, open_event()["capabilities"])
         self.assertNotIn("task_id", event)
         self.assertNotIn("iteration", event)
@@ -134,7 +134,7 @@ class HapiContractTest(unittest.TestCase):
     def test_release_metadata_is_consistent(self) -> None:
         import tomllib
         version = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]["version"]
-        self.assertEqual(version, "1.1.1")
+        self.assertEqual(version, "1.2.0")
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["version"], version)
         claude_manifest = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text())
