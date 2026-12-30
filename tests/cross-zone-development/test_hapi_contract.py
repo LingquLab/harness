@@ -133,8 +133,10 @@ class HapiContractTest(unittest.TestCase):
 
     def test_release_metadata_is_consistent(self) -> None:
         import tomllib
-        version = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]["version"]
-        self.assertEqual(version, "1.1.1")
+        project = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]
+        version = project["version"]
+        self.assertEqual(version, "1.2.0")
+        self.assertTrue(any(dep.startswith("httpx[http2]") for dep in project["dependencies"]))
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["version"], version)
         claude_manifest = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text())

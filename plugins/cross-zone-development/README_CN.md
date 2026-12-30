@@ -6,7 +6,7 @@
 
 ## 开始使用
 
-使用 `codex plugin add cross-zone-development@lingqulab` 安装，或在 Claude Code 中运行 `/plugin install cross-zone-development@lingqulab`。在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 复制到 `~/.gemini/config/skills/cross-zone-development`（或项目 `.agents/skills/cross-zone-development`）；在 pi 蓝区使用时，复制到 `~/.pi/agent/skills/cross-zone-development`（或项目 `.pi/skills/cross-zone-development`）。安装 `cross-zone-send` 可运行 `python -m pip install ./plugins/cross-zone-development`。Claude Code（`send.claude-command.v1`）和 pi（`send.pi-command.v1`）命令发送需要 Bridge 1.1.0 或更新版本，Antigravity（`send.agy-command.v1`）需要 Bridge 0.9.11 或更新版本。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
+使用 `codex plugin add cross-zone-development@lingqulab` 安装，或在 Claude Code 中运行 `/plugin install cross-zone-development@lingqulab`。在 Antigravity（`hapi agy`）蓝区使用时，将 `plugins/cross-zone-development/skills/cross-zone-development` 复制到 `~/.gemini/config/skills/cross-zone-development`（或项目 `.agents/skills/cross-zone-development`）；在 pi 蓝区使用时，复制到 `~/.pi/agent/skills/cross-zone-development`（或项目 `.pi/skills/cross-zone-development`）。安装 `cross-zone-send` 可运行 `python -m pip install ./plugins/cross-zone-development`。Claude Code（`send.claude-command.v1`）和 pi（`send.pi-command.v1`）命令发送需要 Bridge 1.1.0 或更新版本，Antigravity（`send.agy-command.v1`）需要 Bridge 0.9.11 或更新版本。绿区准备 Windows、Python 3.11+、Git for Windows 和 CodeAgentCLI，将插件复制到批准的本地位置，并运行 `py -3 -m pip install ./plugins/cross-zone-development`（或 `py -3 -m pip install "httpx[http2]"`）安装 HTTP/2 客户端依赖。把 `config.windows.json` 复制为 `config.local.json`，配置 HAPI 访问密钥；不要公开或提交此文件。
 
 从绿区授权的任务工作目录启动 Bridge：
 

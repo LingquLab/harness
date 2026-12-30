@@ -1,6 +1,7 @@
-"""Prefix-preserving HTTP client. Credentials are never placed in URLs or logs."""
+"""Prefix-preserving HTTP/2 and HTTP/1.1 Keep-Alive client. Credentials are never placed in URLs or logs."""
 
 import base64
+from contextlib import closing
 from html.parser import HTMLParser
 from http.client import HTTPException
 import json
@@ -8,9 +9,18 @@ import logging
 import re
 import threading
 import time
-import urllib.error
 import urllib.parse
 import urllib.request
+
+try:
+    import httpx
+except ImportError:  # pragma: no cover - verified via unit test patching httpx=None
+    httpx = None
+
+try:
+    import h2.exceptions as _h2_exceptions
+except ImportError:  # pragma: no cover
+    _h2_exceptions = None
 
 from . import USER_AGENT
 
@@ -21,6 +31,120 @@ _PROXY_WARNING_PREFIX = "/proxycontrolwarn/"
 _PROXY_WARNING_CHECK_PATH = "/proxycontrolwarn/check"
 _PROXY_WARNING_PAGE_LIMIT = 256 * 1024
 _PROXY_WARNING_CHECK_LIMIT = 64 * 1024
+_JSON_BODY_LIMIT = 16 * 1024 * 1024
+_SSE_LINE_LIMIT = 65536
+_MISSING_HTTPX_MESSAGE = 'Missing required dependency httpx[http2]; run: python -m pip install "httpx[http2]"'
+
+
+def _silence_dependency_loggers():
+    # httpx logs full request URLs (including query strings) at INFO by default,
+    # and httpcore/h2/hpack log headers and frames at DEBUG. Keep diagnostics strictly in LOG.
+    for name in ("httpx", "httpcore", "h2", "hpack"):
+        dep_logger = logging.getLogger(name)
+        dep_logger.setLevel(logging.CRITICAL + 1)
+        dep_logger.propagate = False
+
+
+_silence_dependency_loggers()
+
+
+def _transport_errors():
+    errors = [OSError, HTTPException]
+    if httpx is not None:
+        errors.extend((httpx.HTTPError, httpx.StreamError))
+    if _h2_exceptions is not None:
+        errors.append(_h2_exceptions.H2Error)
+    return tuple(errors)
+
+
+def close_response_quietly(response):
+    try:
+        response.close()
+    except _transport_errors():
+        pass
+
+
+def _should_bypass_proxy(url):
+    host = url.host
+    if not host:
+        return False
+    target = f"{host}:{url.port}" if url.port and ":" not in host else host
+    try:
+        return bool(urllib.request.proxy_bypass(target))
+    except OSError:
+        return False
+
+
+def build_http_client(*, timeout=20, transport=None):
+    if httpx is None:
+        raise RuntimeError(_MISSING_HTTPX_MESSAGE)
+    _silence_dependency_loggers()
+
+    class _HttpClient(httpx.Client):
+        def _transport_for_url(self, url):
+            # Honor platform proxy bypass rules (such as Windows Internet Settings
+            # ProxyOverride) that urllib.request.getproxies() omits from 'no'.
+            if self.trust_env and _should_bypass_proxy(url):
+                return self._transport
+            return super()._transport_for_url(url)
+
+    try:
+        return _HttpClient(
+            http2=True,
+            follow_redirects=False,
+            timeout=httpx.Timeout(timeout),
+            headers={"User-Agent": USER_AGENT},
+            transport=transport,
+        )
+    except ImportError as exc:
+        raise RuntimeError(_MISSING_HTTPX_MESSAGE) from exc
+
+
+def read_response_bytes(response, limit, *, allow_truncate=False):
+    chunks = []
+    total = 0
+    with closing(response):
+        for chunk in response.iter_bytes():
+            if not chunk:
+                continue
+            remaining = limit - total
+            if len(chunk) > remaining:
+                if not allow_truncate:
+                    raise ValueError("response_limit")
+                if remaining > 0:
+                    chunks.append(chunk[:remaining])
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+    return b"".join(chunks)
+
+
+def _iter_sse_lines(response, limit=_SSE_LINE_LIMIT):
+    pending = bytearray()
+    for chunk in response.iter_bytes():
+        if not chunk:
+            continue
+        offset = 0
+        while offset < len(chunk):
+            newline = chunk.find(b"\n", offset)
+            if newline == -1:
+                pending.extend(chunk[offset:])
+                if len(pending) > limit:
+                    return
+                break
+            line_len = len(pending) + (newline - offset) + 1
+            if line_len > limit:
+                return
+            if pending:
+                pending.extend(chunk[offset : newline + 1])
+                line = bytes(pending)
+                pending.clear()
+            else:
+                line = chunk[offset : newline + 1]
+            yield line
+            offset = newline + 1
+    if pending and len(pending) <= limit:
+        yield bytes(pending)
 
 
 class HapiError(RuntimeError):
@@ -29,11 +153,6 @@ class HapiError(RuntimeError):
         self.consecutive_failures = consecutive_failures
         self.route, self.method = route, method
         super().__init__(f"HAPI HTTP {status}" if status else "HAPI connection/protocol failure")
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 class _ProxyWarningParser(HTMLParser):
@@ -49,18 +168,6 @@ class _ProxyWarningParser(HTMLParser):
             self.has_continue_btn = True
         if tag.lower() == "input" and elem_id in ("sessionid", "pid", "uid"):
             self.inputs[elem_id] = attr_map.get("value") or ""
-
-
-def _header_value(headers, name):
-    if not headers:
-        return None
-    if hasattr(headers, "get") and not isinstance(headers, dict):
-        return headers.get(name)
-    target = name.lower()
-    for key, value in headers.items():
-        if key.lower() == target:
-            return value
-    return None
 
 
 def _raw_query_param(query, name):
@@ -168,7 +275,7 @@ def _build_proxy_warning_check_url(warning_url, session_id, pid, uid):
 
 
 class HapiClient:
-    def __init__(self, base_url, access_key, timeout=20, *, delivery_mode="queue"):
+    def __init__(self, base_url, access_key, timeout=20, *, delivery_mode="queue", transport=None):
         if delivery_mode not in ("queue", "auto", "steer"):
             raise ValueError("delivery_mode must be queue, auto or steer")
         self.base = base_url.rstrip("/") + "/api/"
@@ -182,50 +289,76 @@ class HapiClient:
         self.consecutive_url_errors = {}
         self.proxy_warning_lock = threading.Lock()
         self._proxy_warning_confirmed_at = 0.0
-        self.opener = urllib.request.build_opener(NoRedirect())
+        self._transport = transport
+        self._sse_http = None
+        self._sse_lock = threading.Lock()
+        self.http = build_http_client(timeout=timeout, transport=transport)
         LOG.info("Hub endpoint: host=%s", urllib.parse.urlsplit(self.base).hostname)
 
-    def _confirm_proxy_warning(self, warning_url, host, *, failed_at, timeout):
+    def _get_sse_http(self):
+        # Isolate the long-lived SSE stream on its own HTTP/2 connection so a 30s
+        # idle SSE ReadTimeout in httpcore never poisons concurrent REST streams.
+        with self._sse_lock:
+            if self._sse_http is None:
+                self._sse_http = build_http_client(timeout=self.timeout, transport=self._transport)
+            return self._sse_http
+
+    def close(self):
+        with self._sse_lock:
+            sse_http, self._sse_http = self._sse_http, None
+        if sse_http is not None:
+            sse_http.close()
+        self.http.close()
+
+    def _confirm_proxy_warning(self, warning_url, host, *, failed_at, timeout, http=None):
+        client = self.http if http is None else http
         with self.proxy_warning_lock:
             if self._proxy_warning_confirmed_at >= failed_at:
                 LOG.debug("Proxy risk warning already confirmed concurrently for host=%s; retrying", host)
                 return True
             confirm_timeout = min(timeout, 20)
             LOG.warning("Proxy risk warning intercepted Hub request for host=%s; confirming automatically", host)
+            transport_errors = _transport_errors()
             try:
-                page_req = urllib.request.Request(
+                page_req = client.build_request(
+                    "GET",
                     warning_url,
-                    method="GET",
                     headers={"User-Agent": USER_AGENT},
+                    timeout=confirm_timeout,
                 )
-                with self.opener.open(page_req, timeout=confirm_timeout) as page_resp:
-                    raw_html = page_resp.read(_PROXY_WARNING_PAGE_LIMIT + 1)
-                if len(raw_html) > _PROXY_WARNING_PAGE_LIMIT:
-                    raise ValueError("proxy warning page exceeds size limit")
+                page_resp = client.send(page_req, stream=True)
+                if not 200 <= page_resp.status_code < 300:
+                    status = page_resp.status_code
+                    close_response_quietly(page_resp)
+                    LOG.warning("Proxy risk warning confirmation failed for host=%s status=%s", host, status)
+                    return False
+                raw_html = read_response_bytes(page_resp, _PROXY_WARNING_PAGE_LIMIT)
                 session_id, pid, uid = _parse_proxy_warning_page(
                     raw_html.decode("utf-8", errors="replace"), warning_url
                 )
                 check_url = _build_proxy_warning_check_url(warning_url, session_id, pid, uid)
-                check_req = urllib.request.Request(
+                check_req = client.build_request(
+                    "GET",
                     check_url,
-                    method="GET",
                     headers={"User-Agent": USER_AGENT, "Referer": warning_url},
+                    timeout=confirm_timeout,
                 )
-                with self.opener.open(check_req, timeout=confirm_timeout) as check_resp:
-                    check_resp.read(_PROXY_WARNING_CHECK_LIMIT)
-            except urllib.error.HTTPError as exc:
-                status = exc.code
-                exc.close()
-                LOG.warning("Proxy risk warning confirmation failed for host=%s status=%s", host, status)
-                return False
-            except (OSError, HTTPException, urllib.error.URLError, ValueError) as exc:
+                check_resp = client.send(check_req, stream=True)
+                if not 200 <= check_resp.status_code < 300:
+                    status = check_resp.status_code
+                    close_response_quietly(check_resp)
+                    LOG.warning("Proxy risk warning confirmation failed for host=%s status=%s", host, status)
+                    return False
+                read_response_bytes(check_resp, _PROXY_WARNING_CHECK_LIMIT, allow_truncate=True)
+            except (*transport_errors, ValueError) as exc:
                 LOG.warning("Proxy risk warning confirmation failed for host=%s error=%s", host, type(exc).__name__)
                 return False
             self._proxy_warning_confirmed_at = time.monotonic()
             LOG.info("Proxy risk warning confirmed for host=%s; retrying Hub request", host)
             return True
 
-    def _open(self, path, method="GET", body=None, headers=None, timeout=None):
+    def _open(self, path, method="GET", body=None, headers=None, timeout=None, *, http=None):
+        client = self.http if http is None else http
         encoded_body = None if body is None else json.dumps(body).encode("utf-8")
         request_headers = {"Content-Type": "application/json", "User-Agent": USER_AGENT, **(headers or {})}
         url = self.base + path
@@ -239,12 +372,14 @@ class HapiClient:
         direction = "after" if "afterSeq" in query else "before" if "beforeSeq" in query else "latest"
         host = urllib.parse.urlsplit(url).hostname
         effective_timeout = timeout or self.timeout
+        transport_errors = _transport_errors()
         for attempt in range(2):
-            request = urllib.request.Request(
+            request = client.build_request(
+                method,
                 url,
-                data=encoded_body,
-                method=method,
+                content=encoded_body,
                 headers=dict(request_headers),
+                timeout=effective_timeout,
             )
             started = time.monotonic()
             trace = id(request)
@@ -252,30 +387,8 @@ class HapiClient:
                       trace, method, host, route, session, direction,
                       effective_timeout, threading.current_thread().name)
             try:
-                response = self.opener.open(request, timeout=effective_timeout)
-                with self.url_error_lock:
-                    self.consecutive_url_errors.pop(route, None)
-                LOG.debug("HTTP headers trace=%s response=%s elapsed_ms=%.1f", trace, id(response),
-                          (time.monotonic() - started) * 1000)
-                return response
-            except urllib.error.HTTPError as exc:
-                status = exc.code
-                location = _header_value(exc.headers, "Location")
-                exc.close()
-                with self.url_error_lock:
-                    self.consecutive_url_errors.pop(route, None)
-                if (
-                    attempt == 0
-                    and status in _REDIRECT_STATUSES
-                    and _is_proxy_warning_redirect(location, host)
-                    and self._confirm_proxy_warning(location, host, failed_at=started, timeout=effective_timeout)
-                ):
-                    continue
-                LOG.warning("HTTP failed trace=%s host=%s method=%s route=%s status=%s elapsed_ms=%.1f",
-                            trace, host, method, route, status,
-                            (time.monotonic() - started) * 1000)
-                raise HapiError(status, route=route, method=method) from None
-            except (OSError, urllib.error.URLError) as exc:
+                response = client.send(request, stream=True)
+            except transport_errors as exc:
                 with self.url_error_lock:
                     streak = self.consecutive_url_errors.get(route, 0) + 1
                     self.consecutive_url_errors[route] = streak
@@ -284,24 +397,47 @@ class HapiClient:
                     trace, host, method, route, type(exc).__name__, streak,
                     (time.monotonic() - started) * 1000)
                 raise HapiError(consecutive_failures=streak) from None
+            with self.url_error_lock:
+                self.consecutive_url_errors.pop(route, None)
+            status = response.status_code
+            if 200 <= status < 300:
+                LOG.debug("HTTP headers trace=%s response=%s protocol=%s elapsed_ms=%.1f",
+                          trace, id(response), response.http_version or "-",
+                          (time.monotonic() - started) * 1000)
+                return response
+            location = response.headers.get("Location")
+            close_response_quietly(response)
+            if (
+                attempt == 0
+                and status in _REDIRECT_STATUSES
+                and _is_proxy_warning_redirect(location, host)
+                and self._confirm_proxy_warning(
+                    location, host, failed_at=started, timeout=effective_timeout, http=client
+                )
+            ):
+                continue
+            LOG.warning("HTTP failed trace=%s host=%s method=%s route=%s status=%s elapsed_ms=%.1f",
+                        trace, host, method, route, status,
+                        (time.monotonic() - started) * 1000)
+            raise HapiError(status, route=route, method=method)
         raise HapiError()
 
     @staticmethod
     def _json(response):
         started = time.monotonic()
         LOG.debug("HTTP body begin response=%s thread=%s", id(response), threading.current_thread().name)
+        transport_errors = _transport_errors()
         try:
-            with response:
-                body = response.read(16 * 1024 * 1024 + 1)
-        except (OSError, HTTPException) as exc:
+            body = read_response_bytes(response, _JSON_BODY_LIMIT)
+        except ValueError:
+            raise HapiError() from None
+        except transport_errors as exc:
             LOG.warning("HTTP body read failed response=%s error=%s elapsed_ms=%.1f",
                         id(response), type(exc).__name__, (time.monotonic() - started) * 1000)
             raise HapiError() from None
         finally:
             LOG.debug("HTTP body end response=%s elapsed_ms=%.1f", id(response),
                       (time.monotonic() - started) * 1000)
-        if len(body) > 16 * 1024 * 1024:
-            raise HapiError()
         try:
             value = json.loads(body)
             if not isinstance(value, dict):
@@ -346,6 +482,7 @@ class HapiClient:
         """SSE is an accelerator only. Durable REST cursors remain authoritative."""
         last_id = None
         delay = 1
+        transport_errors = _transport_errors()
         while not stop.is_set():
             connected_at = None
             try:
@@ -354,24 +491,30 @@ class HapiClient:
                 if last_id:
                     headers["Last-Event-ID"] = last_id
                 path = "events?" + urllib.parse.urlencode({"sessionId": session})
-                with self._open(path, headers=headers, timeout=30) as response:
+                with closing(self._open(path, headers=headers, timeout=30, http=self._get_sse_http())) as response:
                     if "text/event-stream" not in response.headers.get("Content-Type", ""):
                         raise HapiError()
                     wake.set()  # REST catch-up on every reconnection, including replay reset.
                     connected_at = time.monotonic()
-                    while not stop.is_set():
-                        line = response.readline(65537)
-                        if not line or len(line) > 65536:
+                    for line in _iter_sse_lines(response):
+                        if stop.is_set():
                             break
                         if line.startswith(b"id:"):
                             last_id = line[3:].strip().decode("utf-8")
                         elif line.startswith(b"data:"):
                             wake.set()
+                        if stop.is_set():
+                            break
             except HapiError as exc:
                 if exc.status == 401:
                     self.expires = 0
-            except (OSError, ValueError):
+            except (*transport_errors, UnicodeError, ValueError):
                 pass
+            except RuntimeError:
+                if not stop.is_set():
+                    raise
+            if stop.is_set():
+                return
             # Valid headers alone do not prove a healthy stream. Immediate EOFs
             # must back off too, rather than reconnecting once per second forever.
             if connected_at is not None and time.monotonic() - connected_at >= 30:

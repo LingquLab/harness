@@ -6,13 +6,11 @@ from pathlib import Path
 import queue
 import threading
 import time
-import urllib.error
-import urllib.request
 
 from . import USER_AGENT
 from .config import DEFAULT_REVIEW_TIMEOUT_SECONDS
 from .egress import SCHEMA, review
-from .hapi import NoRedirect
+from .hapi import _transport_errors, build_http_client, close_response_quietly, read_response_bytes
 
 LOG = logging.getLogger(__name__)
 EVIDENCE_LIMIT = 64 * 1024
@@ -36,8 +34,42 @@ concise and leave room for protocol metadata within a 73728-byte exported RESULT
 
 
 class OpenAIReviewer:
-    def __init__(self, config):
+    def __init__(self, config, *, transport=None):
         self.config = config
+        self._transport = transport
+        self._idle_clients = []
+        self._closed = False
+        self._http_lock = threading.Lock()
+
+    def _acquire_client(self):
+        # Sequential reviews reuse a warm connection, while concurrent reviews
+        # check out distinct clients so one HTTP/2 ReadTimeout never aborts siblings.
+        with self._http_lock:
+            if self._closed:
+                raise RuntimeError("Review HTTP client is closed")
+            if self._idle_clients:
+                return self._idle_clients.pop()
+        return build_http_client(
+            timeout=DEFAULT_REVIEW_TIMEOUT_SECONDS,
+            transport=self._transport,
+        )
+
+    def _release_client(self, http, *, discard=False):
+        should_close = discard
+        with self._http_lock:
+            if self._closed:
+                should_close = True
+            elif not discard:
+                self._idle_clients.append(http)
+        if should_close:
+            http.close()
+
+    def close(self):
+        with self._http_lock:
+            self._closed = True
+            clients, self._idle_clients = self._idle_clients, []
+        for http in clients:
+            http.close()
 
     @staticmethod
     def _evidence(context):
@@ -53,30 +85,43 @@ class OpenAIReviewer:
         return evidence
 
     @staticmethod
-    def _post(url, key, payload, timeout, result):
-        # The daemon owns only this request and its in-memory result. It cannot
-        # write files or publish a late response after cancellation/deadline.
+    def _post(http, release, url, key, payload, timeout, result):
+        # The daemon owns only this request, client release, and its in-memory
+        # result. It cannot write files or publish a late response after deadline.
+        transport_errors = _transport_errors()
+        discard = False
         try:
-            request = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-                                             headers={"Content-Type": "application/json", "Authorization": "Bearer " + key,
-                                                      "User-Agent": USER_AGENT},
-                                             method="POST")
-            with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-                body = response.read(RESPONSE_LIMIT + 1)
-            if len(body) > RESPONSE_LIMIT:
-                raise ValueError("response_limit")
+            request = http.build_request(
+                "POST",
+                url,
+                content=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "Authorization": "Bearer " + key,
+                    "User-Agent": USER_AGENT,
+                },
+                timeout=timeout,
+            )
+            response = http.send(request, stream=True)
+            if not 200 <= response.status_code < 300:
+                status = response.status_code
+                close_response_quietly(response)
+                result.put((False, f"HTTP {status}"))
+                return
+            body = read_response_bytes(response, RESPONSE_LIMIT)
             result.put((True, body))
-        except urllib.error.HTTPError as exc:
-            status = exc.code
-            exc.close()
-            result.put((False, f"HTTP {status}"))
-        except (TimeoutError, OSError, urllib.error.URLError):
+        except transport_errors:
+            discard = True
             result.put((False, "connection or read failure"))
         except ValueError:
+            discard = True
             result.put((False, "response exceeds size limit or is invalid"))
         except Exception:
+            discard = True
             # Never retain or log exception text, response bodies, URLs or keys.
             result.put((False, "unexpected client failure"))
+        finally:
+            release(http, discard=discard)
 
     def run(self, request, session_id, answer, deadline, cancel, recovery, execution):
         started = time.monotonic()
@@ -110,10 +155,15 @@ class OpenAIReviewer:
             return self._stopped("CANCELLED")
         if remaining <= 0:
             return self._stopped("TIMED_OUT")
+        try:
+            http = self._acquire_client()
+        except RuntimeError:
+            return self._failure("Review HTTP/2 client dependency httpx[http2] is unavailable; saved output withheld.")
         LOG.info("EXEC review API started: %s / %s", request["task_id"], request["iteration"])
         result = queue.Queue(maxsize=1)
         worker = threading.Thread(target=self._post,
-                                  args=(settings["base_url"].rstrip("/") + "/chat/completions", key,
+                                  args=(http, self._release_client,
+                                        settings["base_url"].rstrip("/") + "/chat/completions", key,
                                         payload, remaining, result), daemon=True)
         worker.start()
         while True:
