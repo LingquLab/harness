@@ -28,7 +28,7 @@ HANDOFF_PLUGIN_ROOT = File.join(PLUGINS_ROOT, HANDOFF_PLUGIN_NAME)
 HANDOFF_SKILLS_ROOT = File.join(HANDOFF_PLUGIN_ROOT, "skills")
 HANDOFF_SCENARIOS_ROOT = File.join(ROOT, "tests", HANDOFF_PLUGIN_NAME, "scenarios")
 HANDOFF_PLUGIN_SOURCE = "./plugins/cross-zone-development"
-HANDOFF_PLUGIN_VERSION = "1.2.1"
+HANDOFF_PLUGIN_VERSION = "1.2.2"
 HANDOFF_PLUGIN_LICENSE = "MIT"
 ARCHIFY_PLUGIN_NAME = "archify"
 ARCHIFY_PLUGIN_ROOT = File.join(PLUGINS_ROOT, ARCHIFY_PLUGIN_NAME)
@@ -435,7 +435,7 @@ end
 
 def validate_handoff_contract
   skill_root = File.join(HANDOFF_SKILLS_ROOT, HANDOFF_PLUGIN_NAME)
-  %w[start-bridge.sh pyproject.toml cross_zone/__main__.py cross_zone/agent.py
+  %w[start-bridge.sh install-wiki.sh pyproject.toml cross_zone/__main__.py cross_zone/agent.py
      cross_zone/cli.py cross_zone/controller.py cross_zone/egress.py cross_zone/hapi.py
      cross_zone/protocol.py cross_zone/store.py tests/test_bridge.py].each do |relative|
     path = File.join(HANDOFF_PLUGIN_ROOT, relative)

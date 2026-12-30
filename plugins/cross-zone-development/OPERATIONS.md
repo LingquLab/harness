@@ -47,7 +47,7 @@ state directory and keep archival bodies in green.
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 1.2.1. Compare `Worker finished` with `Worker collect` to
+even without debug mode. The Bridge version is 1.2.2. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` (including negotiated `protocol=HTTP/2` or `protocol=HTTP/1.1`) and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.
@@ -73,7 +73,9 @@ offline runtime tests. On the green Windows host, install Python 3.11+, Git for
 Windows, and CodeAgentCLI, and copy this plugin directory to an approved local
 location. `start-bridge.sh` checks for `httpx[http2]` on startup and installs it
 automatically via `pip` when missing (for offline hosts, pre-install with
-`py -3 -m pip install "httpx[http2]"`).
+`py -3 -m pip install "httpx[http2]"`). On green hosts that also need Huawei WIKI
+search (`wiki-cli`) and internal `npm`/`pip` mirrors, run
+[`./install-wiki.sh`](install-wiki.sh) once (requires Node.js and Python 3).
 
 Copy [config.windows.json](config.windows.json) to the ignored
 `config.local.json` and set `access_key`. The templates default to
