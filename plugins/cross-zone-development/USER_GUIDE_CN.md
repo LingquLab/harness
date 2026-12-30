@@ -28,7 +28,7 @@ CodeAgentCLI。后续命令均在 Git Bash 中运行。
 测试数据和访问权限；需要的工具应安装在实际执行命令的主机上。
 
 将整个 `cross-zone-development` 插件目录放到批准的本地位置，保留 `cross_zone`、
-`skills`、启动脚本和配置模板。Python Bridge 不需要安装第三方 Python 包。
+`skills`、启动脚本和配置模板，并在插件目录安装 `httpx[http2]` 客户端依赖（Bridge 访问 `https://` Hub 时协商 HTTP/2 多路复用，未协商 `h2` 或访问明文 `http://` 时自动回退到 HTTP/1.1 Keep-Alive 连接池）。
 
 以下示例假设插件位于 `C:\tools\cross-zone-development`，授权工作目录位于
 `C:\work\my-project`。请替换为自己的路径；Git Bash 中分别写作
@@ -43,10 +43,11 @@ git --version
 
 如果没有 `py` 启动器，可检查 `python --version`；启动脚本会依次尝试 `py -3` 和 `python`。
 
-在插件目录首次创建本地配置，`-n` 可避免覆盖已有文件：
+在插件目录安装 Python 依赖并首次创建本地配置，`-n` 可避免覆盖已有文件：
 
 ```bash
 cd /c/tools/cross-zone-development
+py -3 -m pip install .
 cp -n config.windows.json config.local.json
 ```
 
@@ -394,6 +395,7 @@ Bridge 不提供操作系统或网络隔离，实际执行权限取决于绿区�
 | 现象 | 处理方式 |
 | --- | --- |
 | 启动提示已创建配置，随后退出 | 编辑插件目录的 `config.local.json`，填写真实配置后重新启动 |
+| 提示 `Missing required dependency httpx[http2]` | 在绿区执行 `py -3 -m pip install "httpx[http2]"`（或在插件目录执行 `py -3 -m pip install .`）后重新启动 |
 | 提示 `Another bridge owns this state directory` | 已有进程持有相同状态目录的实例锁；找到原终端使用或停止原进程，正常退出会释放锁 |
 | 找不到 Agent 可执行文件 | 检查 `agent_command` 的完整路径及本机安装，路径和参数应分别放在 JSON 数组中 |
 | HAPI 返回 401 或 403 | 检查 access key 是否正确、是否有当前 Hub 和会话的访问权限 |

@@ -438,4 +438,10 @@ class Bridge:
         self.executor.shutdown(wait=True)
         if self.active:
             self.work()
+        close_reviewer = getattr(self.direct_executor.reviewer, "close", None)
+        if callable(close_reviewer):
+            close_reviewer()
+        close_client = getattr(self.client, "close", None)
+        if callable(close_client):
+            close_client()
         self.store.close()

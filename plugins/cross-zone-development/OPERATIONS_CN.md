@@ -8,8 +8,9 @@
 调用本地 Claude Code 兼容 CLI，只向蓝区返回经过审查的有界结果。传输不再使用
 GitHub Issue，也不需要操作浏览器。
 
-Bridge 的 HTTP 请求（HAPI REST/SSE 和 EXEC 审查 API）统一携带
-`User-Agent: CrossZoneBridge/<版本号>`，例如 `CrossZoneBridge/0.6.1`。
+Bridge 的 HTTP 请求（HAPI REST/SSE 和 EXEC 审查 API）基于 `httpx[http2]` 在 `https://`
+链路上协商 HTTP/2 多路复用，对明文 `http://` 或未协商 `h2` 的网关自动回退到 HTTP/1.1
+Keep-Alive 连接池，并统一携带 `User-Agent: CrossZoneBridge/<版本号>`，例如 `CrossZoneBridge/0.6.1`。
 在 ESA 或访问日志中匹配 `CrossZoneBridge/` 前缀即可跨版本统计 Bridge 流量，
 版本号会随已安装插件自动更新。
 
@@ -39,8 +40,8 @@ Hub 已接受短通知。原消息保持未发送，完整副本经核验后保�
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 1.1.1。对比 `Worker finished` 与 `Worker collect` 的时间，
-可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers` 和
+当前 Bridge 版本号为 1.2.0。对比 `Worker finished` 与 `Worker collect` 的时间，
+可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers`（含实际协商的 `protocol=HTTP/2` 或 `protocol=HTTP/1.1`）和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。
 通过数字 trace/response ID 关联请求。新增诊断只记录 Hub 域名、会话 ID、阶段、路由类别、
@@ -58,8 +59,8 @@ Hub 已接受短通知。原消息保持未发送，完整副本经核验后保�
 
 插件已经包含 Python Bridge [`cross_zone`](cross_zone)、Git Bash 启动脚本
 [`start-bridge.sh`](start-bridge.sh)、配置模板和离线运行时测试。绿区 Windows 主机需安装
-Python 3.11+、Git for Windows 和 CodeAgentCLI，然后把整个插件目录复制到批准的本地
-位置；Bridge 不依赖第三方 Python 包。
+Python 3.11+、Git for Windows 和 CodeAgentCLI，把整个插件目录复制到批准的本地
+位置后，在插件目录运行 `py -3 -m pip install .`（或 `py -3 -m pip install "httpx[http2]"`）安装 HTTP/2 客户端依赖。
 
 把 [config.windows.json](config.windows.json) 复制为已忽略的 `config.local.json`，填写
 `access_key`。模板默认 `hub_url` 为 `http://sub.kurox.cn/`，使用其他 Hub 时

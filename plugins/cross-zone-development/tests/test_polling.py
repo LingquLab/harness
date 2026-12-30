@@ -1,12 +1,11 @@
 """Deterministic traffic regressions without external services or real sleeps."""
 
-import io
-from pathlib import Path
 import tempfile
 import threading
 import unittest
-import urllib.error
 from unittest.mock import Mock, patch
+
+import httpx
 
 from cross_zone.controller import Bridge
 from cross_zone.hapi import HapiClient, HapiError
@@ -73,21 +72,31 @@ class BridgeLoopTests(unittest.TestCase):
             return messages.call_count
 
     def test_body_timeout_keeps_bridge_running_and_retries_same_outbox_message(self):
+        class StalledStream(httpx.SyncByteStream):
+            def __iter__(self):
+                raise httpx.ReadTimeout("The read operation timed out")
+                yield b""
+
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            if len(requests) == 1:
+                return httpx.Response(200, stream=StalledStream())
+            return httpx.Response(200, json={"ok": True})
+
         with tempfile.TemporaryDirectory() as directory:
             cfg = config(directory)
             cfg.update(poll_seconds=5, sse=False)
-            client = HapiClient(cfg["hub_url"], "fixture-key")
+            client = HapiClient(cfg["hub_url"], "fixture-key", transport=httpx.MockTransport(handler))
             client.token, client.expires = "jwt", float("inf")
-            stalled = io.BytesIO()
-            stalled.read = Mock(side_effect=TimeoutError("The read operation timed out"))
-            client.opener.open = Mock(side_effect=[stalled, io.BytesIO(b'{"ok": true}')])
             bridge = Bridge(cfg, client)
             with bridge.store.db:
                 bridge.store.db.execute("INSERT INTO outbox(id,text,created) VALUES (?,?,?)",
                                         ("stable-id", "result", 0))
 
             def wait(_timeout):
-                if client.opener.open.call_count == 1:
+                if len(requests) == 1:
                     sent = bridge.store.db.execute("SELECT sent FROM outbox").fetchone()[0]
                     self.assertFalse(sent)
                 else:
@@ -99,37 +108,47 @@ class BridgeLoopTests(unittest.TestCase):
                     patch.object(bridge.wake, "wait", side_effect=wait), \
                     self.assertLogs("cross_zone.controller", level="WARNING") as logs:
                 bridge.run()
-            first, retry = [call.args[0] for call in client.opener.open.call_args_list]
-            self.assertEqual(first.data, retry.data)
+            first, retry = requests
+            self.assertEqual(first.content, retry.content)
             self.assertIn("Outbound messages retained for retry", "\n".join(logs.output))
 
     def test_transient_poll_url_errors_warn_only_at_three_consecutive_failures(self):
+        replies = iter([
+            httpx.Response(200, json={"messages": [], "page": {"epoch": 1, "snapshotHeadAt": 10, "snapshotHeadSeq": 1}}),
+            httpx.ConnectError("transient-1"),
+            httpx.ConnectError("transient-2"),
+            httpx.ConnectError("transient-3"),
+            httpx.Response(200, json={
+                "messages": [],
+                "page": {
+                    "epoch": 1, "direction": "after", "hasMore": False,
+                    "nextAfterAt": 10, "nextAfterSeq": 1, "snapshotHeadAt": 10, "snapshotHeadSeq": 1,
+                },
+            }),
+            httpx.ConnectError("transient-after-recovery"),
+        ])
+        calls = 0
+
+        def handler(_request):
+            nonlocal calls
+            calls += 1
+            item = next(replies)
+            if isinstance(item, Exception):
+                raise item
+            return item
+
         with tempfile.TemporaryDirectory() as directory:
             cfg = config(directory)
             cfg.update(poll_seconds=5, sse=False)
-            client = HapiClient(cfg["hub_url"], "fixture-key")
+            client = HapiClient(cfg["hub_url"], "fixture-key", transport=httpx.MockTransport(handler))
             client.token, client.expires = "jwt", float("inf")
-            healthy_page = io.BytesIO(
-                b'{"messages": [], "page": {"epoch": 1, "direction": "after", "hasMore": false, '
-                b'"nextAfterAt": 10, "nextAfterSeq": 1, "snapshotHeadAt": 10, "snapshotHeadSeq": 1}}'
-            )
-            client.opener.open = Mock(
-                side_effect=[
-                    io.BytesIO(b'{"messages": [], "page": {"epoch": 1, "snapshotHeadAt": 10, "snapshotHeadSeq": 1}}'),
-                    urllib.error.URLError("transient-1"),
-                    urllib.error.URLError("transient-2"),
-                    urllib.error.URLError("transient-3"),
-                    healthy_page,
-                    urllib.error.URLError("transient-after-recovery"),
-                ]
-            )
             bridge = Bridge(cfg, client)
             bridge.bind()
             clock = [0]
 
             def wait(timeout):
                 clock[0] += max(timeout, 5)
-                if client.opener.open.call_count >= 6:
+                if calls >= 6:
                     bridge.stop.set()
 
             with patch("cross_zone.controller.time.monotonic", side_effect=lambda: clock[0]), \
@@ -203,22 +222,24 @@ class SseBackoffTests(unittest.TestCase):
         clock, delays, requests = [0], [], []
         stop, wake = threading.Event(), threading.Event()
         client = HapiClient('http://localhost/', 'fixture-key')
+        self.addCleanup(client.close)
+
+        class TimedStream(httpx.SyncByteStream):
+            def __init__(self, duration):
+                self.duration = duration
+
+            def __iter__(self):
+                yield b'id: saved-event\ndata: {}\n\n'
+                clock[0] += self.duration
 
         def open_stream(path, **kwargs):
             requests.append((path, kwargs))
-            stream = io.BytesIO(b'id: saved-event\ndata: {}\n\n')
-            stream.headers = {'Content-Type': 'text/event-stream'}
-            original = stream.readline
             duration = durations[len(requests) - 1]
-
-            def read(size):
-                line = original(size)
-                if not line:
-                    clock[0] += duration
-                return line
-
-            stream.readline = read
-            return stream
+            return httpx.Response(
+                200,
+                headers={'Content-Type': 'text/event-stream'},
+                stream=TimedStream(duration),
+            )
 
         def wait(delay):
             delays.append(delay)

@@ -33,6 +33,8 @@ def error_hint(exc):
         if exc.status is not None:
             return f"The HAPI server returned HTTP {exc.status}; check Hub availability and access policy."
         return "Check hub_url, DNS/network access, and whether the HAPI service is reachable."
+    if isinstance(exc, RuntimeError) and "httpx[http2]" in str(exc):
+        return 'Install Bridge HTTP/2 dependencies with: python -m pip install "httpx[http2]"'
     if isinstance(exc, json.JSONDecodeError):
         return "Fix the JSON syntax in the selected config file."
     if isinstance(exc, KeyError):
@@ -216,3 +218,5 @@ def main():
     finally:
         if bridge:
             bridge.close()
+        elif client:
+            client.close()

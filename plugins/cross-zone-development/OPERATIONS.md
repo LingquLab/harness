@@ -9,8 +9,10 @@ A Windows bridge in the green protected-service zone invokes its local Claude
 Code-compatible CLI and sends only bounded, reviewed results back to blue. GitHub
 Issues and browser automation are not part of the transport.
 
-Bridge HTTP requests (HAPI REST/SSE and the EXEC review API) use
-`User-Agent: CrossZoneBridge/<version>`, for example `CrossZoneBridge/0.6.1`.
+Bridge HTTP requests (HAPI REST/SSE and the EXEC review API) use `httpx[http2]`
+to negotiate HTTP/2 over `https://` and automatically fall back to an HTTP/1.1
+Keep-Alive connection pool for `http://` endpoints or servers without `h2` ALPN.
+All requests send `User-Agent: CrossZoneBridge/<version>`, for example `CrossZoneBridge/0.6.1`.
 Match the `CrossZoneBridge/` prefix in ESA/access logs to count Bridge traffic
 across releases. The version follows the installed plugin automatically.
 
@@ -45,8 +47,8 @@ state directory and keep archival bodies in green.
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 1.1.1. Compare `Worker finished` with `Worker collect` to
-measure main-loop collection delay. `HTTP begin` / `HTTP headers` and
+even without debug mode. The Bridge version is 1.2.0. Compare `Worker finished` with `Worker collect` to
+measure main-loop collection delay. `HTTP begin` / `HTTP headers` (including negotiated `protocol=HTTP/2` or `protocol=HTTP/1.1`) and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.
 Requests are correlated by numeric trace/response IDs. Diagnostic entries include
@@ -68,8 +70,9 @@ also incompatible, the listener retries while continuing to process saved work.
 The plugin ships the Python Bridge in [`cross_zone`](cross_zone), its Git Bash
 launcher [`start-bridge.sh`](start-bridge.sh), configuration templates, and
 offline runtime tests. On the green Windows host, install Python 3.11+, Git for
-Windows, and CodeAgentCLI, then copy this plugin directory to an approved local
-location. No third-party Python package is required.
+Windows, and CodeAgentCLI, copy this plugin directory to an approved local
+location, and install the HTTP/2 client dependency from the plugin directory with
+`py -3 -m pip install .` (or `py -3 -m pip install "httpx[http2]"`).
 
 Copy [config.windows.json](config.windows.json) to the ignored
 `config.local.json` and set `access_key`. The templates default to

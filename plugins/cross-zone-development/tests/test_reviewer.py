@@ -22,6 +22,7 @@ class ReviewAPITests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.cfg = fixtures.config(self.tmp.name)
         self.calls = []
+        self.client_ports = []
         self.user_agents = []
         self.request_started = threading.Event()
         self.body = self.response(fixtures.output(summary="中文检查通过"))
@@ -30,20 +31,28 @@ class ReviewAPITests(unittest.TestCase):
         case = self
 
         class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
             def do_POST(self):
+                case.client_ports.append(self.client_address[1])
                 case.user_agents.append(self.headers.get("User-Agent"))
                 case.calls.append((self.path, self.headers.get("Authorization"),
                                    json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
                 case.request_started.set()
                 time.sleep(case.delay)
+                body = case.body
                 self.send_response(case.status)
                 if case.status == 302:
                     self.send_header("Location", "/redirect-target")
+                if not 200 <= case.status < 300 or len(body) > 64 * 1024:
+                    self.send_header("Connection", "close")
+                    self.close_connection = True
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 try:
-                    self.wfile.write(case.body)
+                    self.wfile.write(body)
                 except (BrokenPipeError, ConnectionResetError):
-                    pass
+                    self.close_connection = True
 
             def log_message(self, *args):
                 pass
@@ -58,6 +67,7 @@ class ReviewAPITests(unittest.TestCase):
         self.runner = DirectExecutor(self.cfg, self.reviewer)
 
     def tearDown(self):
+        self.reviewer.close()
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()
@@ -100,6 +110,110 @@ class ReviewAPITests(unittest.TestCase):
         self.assertEqual(json.loads(self.review_path().read_text()), result["output"])
         self.assertNotIn(self.key, str(captured.output))
         self.assertNotIn("中文检查通过", str(captured.output))
+
+    def test_reviewer_reuses_keepalive_connection_across_sequential_reviews(self):
+        first = self.run_exec(exec_task(task_id="pool-1"))
+        second = self.run_exec(exec_task(task_id="pool-2"))
+        self.assertEqual(first["output"]["status"], "PASS")
+        self.assertEqual(second["output"]["status"], "PASS")
+        self.assertEqual(len(self.client_ports), 2)
+        self.assertEqual(len(set(self.client_ports)), 1)
+
+    def test_concurrent_reviews_isolate_timeouts_across_separate_clients(self):
+        import h2.config
+        import h2.connection
+        import h2.events
+        import h2.settings
+        import httpcore
+        from test_hapi_endpoint import _InMemoryH2Backend
+
+        both_started = threading.Barrier(2)
+
+        def serve_h2(server_sock):
+            def run_server():
+                conn = h2.connection.H2Connection(config=h2.config.H2Configuration(client_side=False))
+                conn.initiate_connection()
+                conn.update_settings({h2.settings.SettingCodes.MAX_CONCURRENT_STREAMS: 100})
+                server_sock.sendall(conn.data_to_send())
+                bodies = {}
+                try:
+                    while True:
+                        server_sock.settimeout(1.0)
+                        data = server_sock.recv(65535)
+                        if not data:
+                            break
+                        for event in conn.receive_data(data):
+                            if isinstance(event, h2.events.RequestReceived):
+                                bodies[event.stream_id] = bytearray()
+                            elif isinstance(event, h2.events.DataReceived):
+                                bodies[event.stream_id].extend(event.data)
+                                conn.acknowledge_received_data(event.flow_controlled_length, event.stream_id)
+                            elif isinstance(event, h2.events.StreamEnded):
+                                sid = event.stream_id
+                                payload = json.loads(bodies[sid].decode("utf-8"))
+                                task_id = json.loads(payload["messages"][1]["content"])["task_id"]
+                                if task_id in {"slow-review", "healthy-review"}:
+                                    both_started.wait(2)
+                                if task_id == "slow-review":
+                                    # Stall past slow-review's short deadline without replying.
+                                    time.sleep(0.35)
+                                    return
+                                time.sleep(0.15 if task_id == "healthy-review" else 0.0)
+                                reply = self.response(fixtures.output(summary="并发审查通过"))
+                                conn.send_headers(sid, [(":status", "200"), ("content-type", "application/json")])
+                                conn.send_data(sid, reply, end_stream=True)
+                        outbound = conn.data_to_send()
+                        if outbound:
+                            server_sock.sendall(outbound)
+                except (OSError, threading.BrokenBarrierError):
+                    pass
+                finally:
+                    server_sock.close()
+
+            threading.Thread(target=run_server, daemon=True).start()
+
+        backend = _InMemoryH2Backend(serve_h2)
+        real_pool = httpcore.ConnectionPool
+        self.run_exec(exec_task(ai_review=False))
+        exec_dir = Path(self.cfg["state_dir"]) / "runs/task-1/1/execution"
+        context = {
+            "receipt": str(exec_dir / "execution.json"),
+            "stdout": str(exec_dir / "stdout.log"),
+            "stderr": str(exec_dir / "stderr.log"),
+            "execution": {"status": "EXITED", "exit_code": 0},
+        }
+        https_cfg = {
+            **self.cfg,
+            "exec_review": {**self.cfg["exec_review"], "base_url": "https://review.example.test/v1", "timeout_seconds": 3},
+        }
+        with patch(
+            "httpcore.ConnectionPool",
+            side_effect=lambda *args, **kwargs: real_pool(*args, **{**kwargs, "network_backend": backend}),
+        ):
+            reviewer = OpenAIReviewer(https_cfg)
+            self.addCleanup(reviewer.close)
+            outcomes = {}
+
+            def run_one(task_id, budget):
+                outcomes[task_id] = reviewer.run(
+                    exec_task(task_id=task_id), None, None, time.time() + budget, threading.Event(), [], context
+                )
+
+            # slow-review has a 0.15s budget so its HTTP/2 ReadTimeout fires inside httpcore
+            # while healthy-review (0.15s server reply, 3s budget) is mid-flight; followup-review
+            # then reuses healthy-review's warm HTTP/2 client without opening a third connection.
+            t1 = threading.Thread(target=run_one, args=("slow-review", 0.12))
+            t2 = threading.Thread(target=run_one, args=("healthy-review", 3.0))
+            t1.start()
+            t2.start()
+            t1.join(5)
+            t2.join(5)
+            run_one("followup-review", 3.0)
+
+        self.assertEqual(outcomes["slow-review"]["status"], "TIMED_OUT")
+        self.assertEqual(outcomes["healthy-review"]["output"]["status"], "PASS")
+        self.assertEqual(outcomes["followup-review"]["output"]["status"], "PASS")
+        self.assertEqual(backend.connect_calls, 2)
 
     def test_bridge_uses_api_for_review_without_invoking_cli(self):
         agent = fixtures.FakeAgent()
