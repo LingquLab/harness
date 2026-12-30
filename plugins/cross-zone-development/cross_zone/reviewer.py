@@ -90,6 +90,7 @@ class OpenAIReviewer:
         # result. It cannot write files or publish a late response after deadline.
         transport_errors = _transport_errors()
         discard = False
+        outcome = (False, "unexpected client failure")
         try:
             request = http.build_request(
                 "POST",
@@ -106,22 +107,23 @@ class OpenAIReviewer:
             if not 200 <= response.status_code < 300:
                 status = response.status_code
                 close_response_quietly(response)
-                result.put((False, f"HTTP {status}"))
+                outcome = (False, f"HTTP {status}")
                 return
             body = read_response_bytes(response, RESPONSE_LIMIT)
-            result.put((True, body))
+            outcome = (True, body)
         except transport_errors:
             discard = True
-            result.put((False, "connection or read failure"))
+            outcome = (False, "connection or read failure")
         except ValueError:
             discard = True
-            result.put((False, "response exceeds size limit or is invalid"))
+            outcome = (False, "response exceeds size limit or is invalid")
         except Exception:
             discard = True
             # Never retain or log exception text, response bodies, URLs or keys.
-            result.put((False, "unexpected client failure"))
+            outcome = (False, "unexpected client failure")
         finally:
             release(http, discard=discard)
+            result.put(outcome)
 
     def run(self, request, session_id, answer, deadline, cancel, recovery, execution):
         started = time.monotonic()

@@ -330,6 +330,45 @@ class GitBashLauncherTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("Usage:", result.stderr)
 
+    def test_install_wiki_script_runs_mirror_and_wiki_cli_commands_in_order(self):
+        installer = Path(__file__).parents[1] / "install-wiki.sh"
+        bash_bin = subprocess.check_output(["bash", "-c", "command -v bash"], text=True).strip()
+        extra_arg = subprocess.run([bash_bin, str(installer), "--extra"], capture_output=True, text=True)
+        self.assertEqual(extra_arg.returncode, 2)
+        self.assertIn("Usage:", extra_arg.stderr)
+
+        for use_direct_pip, pip_prefix in ((True, "pip"), (False, "py -3 -m pip")):
+            with self.subTest(use_direct_pip=use_direct_pip), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                capture = root / "commands.log"
+                tools = ["npm", "npx", "pip"] if use_direct_pip else ["npm", "npx", "py"]
+                for name in tools:
+                    stub = root / name
+                    stub.write_text(
+                        f"#!/bin/sh\nprintf '%s %s\\n' '{name}' \"$*\" >> \"$CAPTURE\"\n",
+                        encoding="utf-8",
+                    )
+                    stub.chmod(0o755)
+                env = {"PATH": str(root), "CAPTURE": str(capture)}
+                result = subprocess.run([bash_bin, str(installer)], cwd=root, env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(
+                    capture.read_text(encoding="utf-8").splitlines(),
+                    [
+                        "npm config set registry http://mirrors.tools.huawei.com/npm/",
+                        f"{pip_prefix} config set global.index-url http://mirrors.tools.huawei.com/pypi/simple",
+                        f"{pip_prefix} config set global.trusted-host mirrors.tools.huawei.com",
+                        "npm install @aimarket/agentcenter -g --@aimarket:registry=https://cmc.centralrepo.rnd.huawei.com/artifactory/api/npm/product_npm/ --strict-ssl=false",
+                        "npm config set @aimarket:registry=https://cmc.centralrepo.rnd.huawei.com/artifactory/api/npm/product_npm/ strict-ssl=false",
+                        "npx @aimarket/agentcenter cli add wiki-cli@1.1.5",
+                    ],
+                )
+
+        with tempfile.TemporaryDirectory() as empty_dir:
+            missing_npm = subprocess.run([bash_bin, str(installer)], env={"PATH": empty_dir}, capture_output=True, text=True)
+            self.assertEqual(missing_npm.returncode, 127)
+            self.assertIn("npm was not found in PATH", missing_npm.stderr)
+
 
 class CliErrorTests(unittest.TestCase):
     def test_error_detail_is_actionable_bounded_and_redacted(self):

@@ -352,13 +352,20 @@ class HubEndpointTests(unittest.TestCase):
                                 conn.send_headers(sid, [(":status", "200"), ("content-type", "application/json")])
                                 server_sock.sendall(conn.data_to_send())
                                 if current_attempt == 1:
-                                    # Wait briefly so _open() finishes reading 200 headers and _json()
-                                    # enters iter_bytes(), where h2.exceptions.ProtocolError is unmapped.
-                                    threading.Event().wait(0.02)
-                                    server_sock.sendall(b"\x00\x00\x00\x04\x00\x00\x00\x00\x01")
-                                    return
-                                payload = json.dumps({"sessions": [{"id": "recovered"}]}).encode("utf-8")
-                                conn.send_data(sid, payload, end_stream=True)
+                                    # Send one body byte first; once iter_bytes() consumes it and returns
+                                    # WINDOW_UPDATE on stream 1, send a corrupt HTTP/2 frame mid-body.
+                                    conn.send_data(sid, b"{", end_stream=False)
+                                else:
+                                    payload = json.dumps({"sessions": [{"id": "recovered"}]}).encode("utf-8")
+                                    conn.send_data(sid, payload, end_stream=True)
+                            elif (
+                                current_attempt == 1
+                                and isinstance(event, h2.events.WindowUpdated)
+                                and event.stream_id == 1
+                                and event.delta == 1
+                            ):
+                                server_sock.sendall(b"\x00\x00\x00\x04\x00\x00\x00\x00\x01")
+                                return
                         outbound = conn.data_to_send()
                         if outbound:
                             server_sock.sendall(outbound)
@@ -489,7 +496,7 @@ class HubEndpointTests(unittest.TestCase):
                 with self.assertLogs("cross_zone.hapi", level="DEBUG") as captured:
                     client.authenticate()
                     listener.start()
-                    self.assertTrue(sse_opened.wait(3), "SSE stream did not open over HTTP/2")
+                    self.assertTrue(sse_opened.wait(3) and wake.wait(3), "SSE stream did not deliver event over HTTP/2")
                     # Start GET messages on stream 3 (server holds response until POST arrives on stream 5),
                     # proving concurrent HTTP/2 stream multiplexing over a single REST connection.
                     getter = threading.Thread(target=lambda: get_result.update(client.messages("blue", limit=1)))

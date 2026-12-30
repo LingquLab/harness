@@ -41,7 +41,7 @@ py -3 --version
 git --version
 ```
 
-如果没有 `py` 启动器，可检查 `python --version`；启动脚本会依次尝试 `py -3`、`python` 和 `python3`。
+如果没有 `py` 启动器，可检查 `python --version`；启动脚本会依次尝试 `py -3`、`python` 和 `python3`。若绿区主机需要配置内网 `npm`/`pip` 镜像源并安装华为 WIKI 命令行 `wiki-cli@1.1.5`，可在安装 Node.js 后按需执行一次 `bash /c/tools/cross-zone-development/install-wiki.sh`。
 
 在插件目录首次创建本地配置，`-n` 可避免覆盖已有文件：
 
@@ -364,6 +364,7 @@ HAPI 消息历史代次或游标重置时，会从新的消息末尾重新绑定
 
 `watch-bridge.sh <session-id|session-url> [config-file]` 提供退出后重启；
 无 session 时恢复自动模式，有 session 时每次以显式 open 启动。
+`install-wiki.sh` 按需手动执行，用于配置内网 `npm`/`pip` 镜像源并安装 `wiki-cli@1.1.5`。
 
 需要运行随插件附带的本地回归测试时，切换到插件目录执行：
 

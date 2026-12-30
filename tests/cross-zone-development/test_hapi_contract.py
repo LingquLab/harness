@@ -135,7 +135,7 @@ class HapiContractTest(unittest.TestCase):
         import tomllib
         project = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]
         version = project["version"]
-        self.assertEqual(version, "1.2.1")
+        self.assertEqual(version, "1.2.2")
         self.assertTrue(any(dep.startswith("httpx[http2]") for dep in project["dependencies"]))
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["version"], version)
@@ -153,6 +153,7 @@ class HapiContractTest(unittest.TestCase):
         for relative in (
             "start-bridge.sh",
             "watch-bridge.sh",
+            "install-wiki.sh",
             "pyproject.toml",
             "cross_zone/__main__.py",
             "cross_zone/agent.py",
