@@ -6,7 +6,9 @@ from html.parser import HTMLParser
 from http.client import HTTPException
 import json
 import logging
+import os
 import re
+import ssl
 import threading
 import time
 import urllib.parse
@@ -75,6 +77,42 @@ def _should_bypass_proxy(url):
         return False
 
 
+def _build_ssl_context():
+    # Load OS/system trust anchors first (including Windows Root/CA certificate
+    # stores for enterprise TLS gateways, matching stdlib urllib.request), then
+    # layer any valid SSL_CERT_FILE/SSL_CERT_DIR paths and Mozilla certifi roots.
+    ctx = ssl.create_default_context()
+    cert_file = os.environ.get("SSL_CERT_FILE")
+    cert_dir = os.environ.get("SSL_CERT_DIR")
+    cafile = cert_file if cert_file and os.path.isfile(cert_file) else None
+    capath = cert_dir if cert_dir and os.path.isdir(cert_dir) else None
+    if cafile or capath:
+        ctx.load_verify_locations(cafile=cafile, capath=capath)
+    try:
+        import certifi
+    except ImportError:  # pragma: no cover
+        certifi = None
+    if certifi is not None:
+        try:
+            ctx.load_verify_locations(cafile=certifi.where())
+        except OSError:
+            pass
+    return ctx
+
+
+def _transport_error_label(exc):
+    names = []
+    seen = set()
+    current = exc
+    while current is not None and id(current) not in seen and len(seen) < 8:
+        seen.add(id(current))
+        name = type(current).__name__
+        if name not in names:
+            names.append(name)
+        current = current.__cause__ if current.__cause__ is not None else current.__context__
+    return ": ".join(names)
+
+
 def build_http_client(*, timeout=20, transport=None):
     if httpx is None:
         raise RuntimeError(_MISSING_HTTPX_MESSAGE)
@@ -91,6 +129,7 @@ def build_http_client(*, timeout=20, transport=None):
     try:
         return _HttpClient(
             http2=True,
+            verify=True if transport is not None else _build_ssl_context(),
             follow_redirects=False,
             timeout=httpx.Timeout(timeout),
             headers={"User-Agent": USER_AGENT},
@@ -148,11 +187,18 @@ def _iter_sse_lines(response, limit=_SSE_LINE_LIMIT):
 
 
 class HapiError(RuntimeError):
-    def __init__(self, status=None, *, consecutive_failures=None, route=None, method=None):
+    def __init__(self, status=None, *, consecutive_failures=None, route=None, method=None, error_label=None):
         self.status = status
         self.consecutive_failures = consecutive_failures
         self.route, self.method = route, method
-        super().__init__(f"HAPI HTTP {status}" if status else "HAPI connection/protocol failure")
+        self.error_label = error_label
+        if status:
+            message = f"HAPI HTTP {status}"
+        elif error_label:
+            message = f"HAPI connection/protocol failure ({error_label})"
+        else:
+            message = "HAPI connection/protocol failure"
+        super().__init__(message)
 
 
 class _ProxyWarningParser(HTMLParser):
@@ -392,11 +438,12 @@ class HapiClient:
                 with self.url_error_lock:
                     streak = self.consecutive_url_errors.get(route, 0) + 1
                     self.consecutive_url_errors[route] = streak
+                label = _transport_error_label(exc)
                 log = LOG.warning if streak >= TRANSIENT_FAILURE_WARN_THRESHOLD else LOG.debug
                 log("HTTP failed trace=%s host=%s method=%s route=%s error=%s consecutive_failures=%s elapsed_ms=%.1f",
-                    trace, host, method, route, type(exc).__name__, streak,
+                    trace, host, method, route, label, streak,
                     (time.monotonic() - started) * 1000)
-                raise HapiError(consecutive_failures=streak) from None
+                raise HapiError(consecutive_failures=streak, error_label=label) from None
             with self.url_error_lock:
                 self.consecutive_url_errors.pop(route, None)
             status = response.status_code
@@ -432,9 +479,10 @@ class HapiClient:
         except ValueError:
             raise HapiError() from None
         except transport_errors as exc:
+            label = _transport_error_label(exc)
             LOG.warning("HTTP body read failed response=%s error=%s elapsed_ms=%.1f",
-                        id(response), type(exc).__name__, (time.monotonic() - started) * 1000)
-            raise HapiError() from None
+                        id(response), label, (time.monotonic() - started) * 1000)
+            raise HapiError(error_label=label) from None
         finally:
             LOG.debug("HTTP body end response=%s elapsed_ms=%.1f", id(response),
                       (time.monotonic() - started) * 1000)

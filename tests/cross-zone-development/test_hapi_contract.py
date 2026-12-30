@@ -135,7 +135,7 @@ class HapiContractTest(unittest.TestCase):
         import tomllib
         project = tomllib.loads((PLUGIN / "pyproject.toml").read_text())["project"]
         version = project["version"]
-        self.assertEqual(version, "1.2.2")
+        self.assertEqual(version, "1.2.3")
         self.assertTrue(any(dep.startswith("httpx[http2]") for dep in project["dependencies"]))
         manifest = json.loads((PLUGIN / ".codex-plugin/plugin.json").read_text())
         self.assertEqual(manifest["version"], version)

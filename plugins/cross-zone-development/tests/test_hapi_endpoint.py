@@ -1,11 +1,16 @@
 import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
+from pathlib import Path
 import socket
+import ssl
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
 
+import certifi
 import h2.config
 import h2.connection
 import h2.events
@@ -306,6 +311,63 @@ class HubEndpointTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r"httpx\[http2\]") as raised:
                 build_http_client()
         self.assertIn('pip install "httpx[http2]"', error_hint(raised.exception))
+
+    def test_http_client_loads_system_ca_store_and_surfaces_safe_error_types(self):
+        pem_bundle = Path(certifi.where()).read_text(encoding="ascii")
+        end_marker = "-----END CERTIFICATE-----"
+        first_cert = pem_bundle[: pem_bundle.index(end_marker) + len(end_marker)] + "\n"
+        with tempfile.TemporaryDirectory() as tmpdir:
+            custom_ca = Path(tmpdir) / "enterprise-ca.pem"
+            custom_ca.write_text(first_cert, encoding="ascii")
+            created_contexts = []
+            real_create = ssl.create_default_context
+
+            def spy_create_context(*args, **kwargs):
+                ctx = real_create(*args, **kwargs)
+                created_contexts.append((args, kwargs, ctx))
+                return ctx
+
+            proxies = {"https": "http://proxy.corp.test:8080"}
+            with patch.dict(os.environ, {"SSL_CERT_FILE": str(custom_ca)}, clear=False), \
+                    patch("httpx._utils.getproxies", return_value=proxies), \
+                    patch("cross_zone.hapi.ssl.create_default_context", side_effect=spy_create_context):
+                http = build_http_client()
+                self.addCleanup(http.close)
+
+            # Must call ssl.create_default_context() with no cafile/capath so Python
+            # runs load_default_certs() (including Windows OS Root/CA certificate stores).
+            self.assertEqual(len(created_contexts), 1)
+            args, kwargs, ctx = created_contexts[0]
+            self.assertEqual(args, ())
+            self.assertEqual(kwargs, {})
+            self.assertIs(http._transport._pool._ssl_context, ctx)
+            proxy_transports = [mount for mount in http._mounts.values() if mount is not None]
+            self.assertEqual(len(proxy_transports), 1)
+            self.assertIs(proxy_transports[0]._pool._ssl_context, ctx)
+
+            # Nonexistent SSL_CERT_FILE must not break startup when OS/certifi roots exist.
+            with patch.dict(os.environ, {"SSL_CERT_FILE": str(Path(tmpdir) / "missing.pem")}, clear=False):
+                fallback_http = build_http_client()
+                fallback_http.close()
+
+        # Reproduce green Windows chain: httpx.ConnectError -> httpcore.ConnectError -> SSLCertVerificationError.
+        ssl_err = ssl.SSLCertVerificationError(1, "unable to get local issuer certificate")
+        core_err = httpcore.ConnectError(ssl_err)
+        core_err.__cause__ = ssl_err
+        httpx_err = httpx.ConnectError("https://hapi.kurox.cn/api/auth?secret=private-url-secret")
+        httpx_err.__cause__ = core_err
+        client, _ = self.make_client(replies=[httpx_err])
+        with self.assertLogs("cross_zone.hapi", level="DEBUG") as captured, self.assertRaises(HapiError) as raised:
+            client.authenticate()
+        self.assertEqual(raised.exception.error_label, "ConnectError: SSLCertVerificationError")
+        self.assertEqual(
+            str(raised.exception),
+            "HAPI connection/protocol failure (ConnectError: SSLCertVerificationError)",
+        )
+        logs = "\n".join(captured.output)
+        self.assertIn("error=ConnectError: SSLCertVerificationError", logs)
+        self.assertNotIn("private-url-secret", str(raised.exception))
+        self.assertNotIn("private-url-secret", logs)
 
     def test_system_proxy_bypass_honors_platform_override_rules(self):
         # Simulate Windows Registry getproxies() (which sets http/https without 'no')
