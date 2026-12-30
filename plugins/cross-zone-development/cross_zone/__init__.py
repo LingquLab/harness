@@ -1,5 +1,5 @@
 """HAPI cross-zone bridge."""
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 USER_AGENT = f"CrossZoneBridge/{__version__}"

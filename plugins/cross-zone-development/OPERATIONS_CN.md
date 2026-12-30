@@ -40,7 +40,7 @@ Hub 已接受短通知。原消息保持未发送，完整副本经核验后保�
 
 在 Git Bash 运行 `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` 可开启本地耗时日志，
 启动和请求失败时，即使未开启 debug，也会打印实际访问的 Hub 域名。
-当前 Bridge 版本号为 1.2.0。对比 `Worker finished` 与 `Worker collect` 的时间，
+当前 Bridge 版本号为 1.2.1。对比 `Worker finished` 与 `Worker collect` 的时间，
 可以判断主循环收集结果的延迟。`HTTP begin` / `HTTP headers`（含实际协商的 `protocol=HTTP/2` 或 `protocol=HTTP/1.1`）和
 `HTTP body begin` / `HTTP body end` 分别定位等待响应头和读取正文的耗时；
 `Outbox send` 用于定位结果发送延迟。
@@ -59,8 +59,8 @@ Hub 已接受短通知。原消息保持未发送，完整副本经核验后保�
 
 插件已经包含 Python Bridge [`cross_zone`](cross_zone)、Git Bash 启动脚本
 [`start-bridge.sh`](start-bridge.sh)、配置模板和离线运行时测试。绿区 Windows 主机需安装
-Python 3.11+、Git for Windows 和 CodeAgentCLI，把整个插件目录复制到批准的本地
-位置后，在插件目录运行 `py -3 -m pip install .`（或 `py -3 -m pip install "httpx[http2]"`）安装 HTTP/2 客户端依赖。
+Python 3.11+、Git for Windows 和 CodeAgentCLI，并把整个插件目录复制到批准的本地
+位置；`start-bridge.sh` 启动时会自动检测并在缺失时通过 `pip` 安装 `httpx[http2]`（离线主机可提前执行 `py -3 -m pip install "httpx[http2]"`）。
 
 把 [config.windows.json](config.windows.json) 复制为已忽略的 `config.local.json`，填写
 `access_key`。模板默认 `hub_url` 为 `http://sub.kurox.cn/`，使用其他 Hub 时

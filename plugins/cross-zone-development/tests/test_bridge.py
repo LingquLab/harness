@@ -168,6 +168,108 @@ class GitBashLauncherTests(unittest.TestCase):
             self.assertTrue(log_path.is_file())
             self.assertIn("Bridge log:", log_path.read_text(encoding="utf-8"))
 
+    def test_launcher_auto_installs_missing_httpx_dependency_once(self):
+        launcher = Path(__file__).parents[1] / "start-bridge.sh"
+        session_id = "19146292-52a4-4094-9cd5-6086b0c3ec05"
+        for externally_managed, expected_pip in (
+            (False, ["-3", "-m", "pip", "install", "--disable-pip-version-check", "httpx[http2]>=0.27,<1"]),
+            (
+                True,
+                [
+                    "-3", "-m", "pip", "install", "--disable-pip-version-check",
+                    "--user", "--break-system-packages", "httpx[http2]>=0.27,<1",
+                ],
+            ),
+        ):
+            with self.subTest(externally_managed=externally_managed), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                fake_py = root / "py"
+                calls = root / "calls.txt"
+                installed = root / "installed"
+                config_path = root / "config.local.json"
+                config_path.write_text("{}", encoding="utf-8")
+                ext_exit = 0 if externally_managed else 1
+                fake_py.write_text(
+                    "#!/bin/sh\n"
+                    'printf "%s\\n---\\n" "$*" >> "$CALLS"\n'
+                    'if [ "$2" = "-c" ] && [ "$3" = "import httpx, h2" ]; then\n'
+                    '  [ -f "$INSTALLED" ] && exit 0 || exit 1\n'
+                    'fi\n'
+                    'if [ "$2" = "-c" ]; then\n'
+                    f"  exit {ext_exit}\n"
+                    'fi\n'
+                    'if [ "$2" = "-m" ] && [ "$3" = "pip" ]; then\n'
+                    '  printf "%s\\n" "$@" > "$PIP_ARGS"\n'
+                    '  : > "$INSTALLED"\n'
+                    '  exit 0\n'
+                    'fi\n'
+                    'printf "%s\\n" "$@" > "$BRIDGE_ARGS"\n',
+                    encoding="utf-8",
+                )
+                fake_py.chmod(0o755)
+                pip_args_file = root / "pip_args.txt"
+                bridge_args_file = root / "bridge_args.txt"
+                env = {
+                    **os.environ,
+                    "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                    "CALLS": str(calls),
+                    "INSTALLED": str(installed),
+                    "PIP_ARGS": str(pip_args_file),
+                    "BRIDGE_ARGS": str(bridge_args_file),
+                    "BRIDGE_LOG_DIR": str(root / "logs"),
+                }
+                first = subprocess.run(
+                    ["bash", str(launcher), "open", session_id, str(config_path)],
+                    cwd=root, env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(first.returncode, 0, first.stderr)
+                self.assertEqual(pip_args_file.read_text(encoding="utf-8").splitlines(), expected_pip)
+                self.assertEqual(
+                    bridge_args_file.read_text(encoding="utf-8").splitlines(),
+                    ["-3", "-m", "cross_zone", "--config", str(config_path), "--workspace", str(root), "--session", session_id, "open"],
+                )
+
+                # Subsequent launches skip pip once httpx and h2 are importable.
+                pip_args_file.unlink()
+                second = subprocess.run(
+                    ["bash", str(launcher), "open", session_id, str(config_path)],
+                    cwd=root, env=env, capture_output=True, text=True,
+                )
+                self.assertEqual(second.returncode, 0, second.stderr)
+                self.assertFalse(pip_args_file.exists())
+
+    def test_launcher_exits_nonzero_without_starting_bridge_when_auto_install_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            fake_py = root / "py"
+            bridge_started = root / "bridge_started"
+            config_path = root / "config.local.json"
+            config_path.write_text("{}", encoding="utf-8")
+            fake_py.write_text(
+                "#!/bin/sh\n"
+                'if [ "$2" = "-c" ]; then exit 1; fi\n'
+                'if [ "$2" = "-m" ] && [ "$3" = "pip" ]; then exit 1; fi\n'
+                ': > "$BRIDGE_STARTED"\n',
+                encoding="utf-8",
+            )
+            fake_py.chmod(0o755)
+            env = {
+                **os.environ,
+                "PATH": str(root) + os.pathsep + os.environ["PATH"],
+                "BRIDGE_STARTED": str(bridge_started),
+                "BRIDGE_LOG_DIR": str(root / "logs"),
+            }
+            launcher = Path(__file__).parents[1] / "start-bridge.sh"
+            session_id = "19146292-52a4-4094-9cd5-6086b0c3ec05"
+            result = subprocess.run(
+                ["bash", str(launcher), "open", session_id, str(config_path)],
+                cwd=root, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse(bridge_started.exists())
+            log_path = root / "logs" / ("bridge-open-" + session_id + ".log")
+            self.assertIn("Failed to install httpx[http2] automatically", log_path.read_text(encoding="utf-8"))
+
     @unittest.skipIf(os.name == "nt", "POSIX process-group test; launcher also targets Git Bash")
     def test_watchdog_restarts_killed_bridge_and_stops_on_ctrl_c(self):
         with tempfile.TemporaryDirectory() as directory:

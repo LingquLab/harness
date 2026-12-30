@@ -47,7 +47,7 @@ state directory and keep archival bodies in green.
 
 Run `BRIDGE_DEBUG=1 ./start-bridge.sh open <session-url>` in Git Bash to enable local timing logs.
 Startup logs and request failures include the actual Hub hostname
-even without debug mode. The Bridge version is 1.2.0. Compare `Worker finished` with `Worker collect` to
+even without debug mode. The Bridge version is 1.2.1. Compare `Worker finished` with `Worker collect` to
 measure main-loop collection delay. `HTTP begin` / `HTTP headers` (including negotiated `protocol=HTTP/2` or `protocol=HTTP/1.1`) and
 `HTTP body begin` / `HTTP body end` isolate header wait and response-body reads;
 `Outbox send` identifies delivery delays.
@@ -70,9 +70,10 @@ also incompatible, the listener retries while continuing to process saved work.
 The plugin ships the Python Bridge in [`cross_zone`](cross_zone), its Git Bash
 launcher [`start-bridge.sh`](start-bridge.sh), configuration templates, and
 offline runtime tests. On the green Windows host, install Python 3.11+, Git for
-Windows, and CodeAgentCLI, copy this plugin directory to an approved local
-location, and install the HTTP/2 client dependency from the plugin directory with
-`py -3 -m pip install .` (or `py -3 -m pip install "httpx[http2]"`).
+Windows, and CodeAgentCLI, and copy this plugin directory to an approved local
+location. `start-bridge.sh` checks for `httpx[http2]` on startup and installs it
+automatically via `pip` when missing (for offline hosts, pre-install with
+`py -3 -m pip install "httpx[http2]"`).
 
 Copy [config.windows.json](config.windows.json) to the ignored
 `config.local.json` and set `access_key`. The templates default to

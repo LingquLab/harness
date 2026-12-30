@@ -92,14 +92,31 @@ export PYTHONUNBUFFERED=1
 # Windows pipes otherwise inherit the legacy ANSI code page.
 export PYTHONUTF8=1
 export PYTHONIOENCODING=utf-8
-python_args=(-m cross_zone --config "$config_file" --workspace "$workspace_dir")
-[[ -z "$session_id" ]] || python_args+=(--session "$session_id")
-python_args+=("$command_name")
 if command -v py >/dev/null 2>&1; then
-    exec py -3 "${python_args[@]}"
+    python_cmd=(py -3)
 elif command -v python >/dev/null 2>&1; then
-    exec python "${python_args[@]}"
+    python_cmd=(python)
+elif command -v python3 >/dev/null 2>&1; then
+    python_cmd=(python3)
 else
     echo "Python 3 was not found in PATH." >&2
     exit 127
 fi
+
+if ! "${python_cmd[@]}" -c "import httpx, h2" >/dev/null 2>&1; then
+    echo "Installing required Bridge dependency httpx[http2]..." >&2
+    pip_args=(install --disable-pip-version-check)
+    if "${python_cmd[@]}" -c "import sys, sysconfig; from pathlib import Path; raise SystemExit(0 if sys.prefix == sys.base_prefix and (Path(sysconfig.get_path('stdlib')) / 'EXTERNALLY-MANAGED').is_file() else 1)" >/dev/null 2>&1; then
+        pip_args+=(--user --break-system-packages)
+    fi
+    pip_args+=("httpx[http2]>=0.27,<1")
+    if ! "${python_cmd[@]}" -m pip "${pip_args[@]}"; then
+        echo "Failed to install httpx[http2] automatically. Check pip/network settings or run: ${python_cmd[*]} -m pip install \"httpx[http2]\"" >&2
+        exit 1
+    fi
+fi
+
+python_args=(-m cross_zone --config "$config_file" --workspace "$workspace_dir")
+[[ -z "$session_id" ]] || python_args+=(--session "$session_id")
+python_args+=("$command_name")
+exec "${python_cmd[@]}" "${python_args[@]}"
